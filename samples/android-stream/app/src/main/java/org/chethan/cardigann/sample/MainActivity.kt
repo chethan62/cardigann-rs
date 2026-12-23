@@ -55,8 +55,13 @@ class MainActivity : Activity() {
             )
             status.text = "cardigann ${Cardigann.version()} ready — syncing definitions…"
             scope.launch(Dispatchers.IO) {
-                val n = runCatching { engine.sync(false) }.getOrDefault(-1)
-                runOnUiThread { status.text = "cardigann ${Cardigann.version()} — $n definitions on disk" }
+                val n = runCatching { engine.sync(false) }
+                runOnUiThread {
+                    status.text = n.fold(
+                        { "cardigann ${Cardigann.version()} — $it definitions on disk" },
+                        { "sync failed: ${it.message}" },
+                    )
+                }
             }
         } catch (t: Throwable) {
             status.text = "engine init failed: ${t.message}"

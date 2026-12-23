@@ -2,7 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed
+- Android TLS: `util::client_builder` now installs bundled Mozilla roots
+  (`webpki-root-certs`, Android-only dep) because reqwest's
+  rustls-platform-verifier has no cert store on Android without a
+  JVM/keystore integration (`tls_certs_only`, same as TorrentX). Before this,
+  `sync`/search on the phone failed TLS silently.
+
 ### Added
+- Verified the Android streaming sample on a OnePlus 13R over adb: sync →
+  593 definitions, Stream search → `done — 79 definitions, 50 with rows`,
+  rows render per definition (magnet URIs included).
 - Kotlin streaming as a coroutine `Flow`: `Cardigann.searchStreamFlow(...)`
   emits `CardigannEvent.Rows(defId, rowsJson)` / `Failed(defId, error)` per
   definition then `Done` (`callbackFlow`; needs `kotlinx-coroutines-core`).

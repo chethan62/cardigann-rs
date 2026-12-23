@@ -161,6 +161,11 @@ dependencies) and `searchStreamFlow(query, …)` returning
 The callback is invoked on a worker thread; it stays valid until
 `CardigannRequest.close()` returns.
 
+On Android, reqwest's rustls-platform-verifier has no reachable cert store
+(JVM/keystore integration), so `util::client_builder` uses bundled Mozilla
+roots (`webpki-root-certs`, Android target only) — without that every HTTPS
+handshake fails and `sync` writes nothing.
+
 The wrapper is compiled here with Gradle/AGP 9 (built-in Kotlin — no
 `org.jetbrains.kotlin.android` plugin): `:cardigann:compileDebugKotlin` and
 `:app:assembleDebug` pass, the APK ships `lib/arm64-v8a/libcardigann.so`, and

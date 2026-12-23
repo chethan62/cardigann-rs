@@ -52,3 +52,8 @@ encoding_rs = "0.8"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Android has no cert store rustls-platform-verifier can reach without a
+# JVM/keystore integration (see client_builder); bundled Mozilla roots.
+webpki-root-certs = "1"

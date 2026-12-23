@@ -100,7 +100,20 @@ pub(crate) fn now_secs() -> u64 {
 /// reqwest builder shared by every request the crate makes: 10 s connect cap,
 /// bounded total budget, rustls (no OpenSSL to link against).
 pub(crate) fn client_builder() -> reqwest::blocking::ClientBuilder {
-    reqwest::blocking::Client::builder()
+    #[allow(unused_mut)]
+    let mut b = reqwest::blocking::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(10))
-        .timeout(std::time::Duration::from_secs(30))
+        .timeout(std::time::Duration::from_secs(30));
+    // reqwest 0.13 verifies with rustls-platform-verifier, whose Android backend
+    // needs a JVM/keystore integration this crate does not ship. Bundled Mozilla
+    // roots are the one store that exists on every target (same as TorrentX).
+    #[cfg(target_os = "android")]
+    {
+        b = b.tls_certs_only(
+            webpki_root_certs::TLS_SERVER_ROOT_CERTS
+                .iter()
+                .filter_map(|der| reqwest::Certificate::from_der(der.as_ref()).ok()),
+        );
+    }
+    b
 }
