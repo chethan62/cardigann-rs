@@ -144,8 +144,8 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-Tests are fixture-driven (`tests/fixtures/cardigann/`: TPB, 1337x, YTS,
-magnetissimo, 52bt + saved search pages) — no network needed.
+Tests are fixture-driven (`tests/fixtures/cardigann/`: TPB, 1337x, YTS, 52bt +
+saved search pages) — no network needed.
 
 ## License
 
