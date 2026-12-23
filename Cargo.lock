@@ -119,6 +119,7 @@ version = "0.2.0"
 dependencies = [
  "chrono",
  "dirs",
+ "encoding_rs",
  "jni",
  "libc",
  "quick-xml",

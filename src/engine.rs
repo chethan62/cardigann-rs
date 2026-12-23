@@ -9,11 +9,24 @@ use serde_json::Value as Yaml;
 
 /// Direct GET with the browser user agent; the error text keeps the HTTP
 /// status so the caller can tell a 403 from a dead host.
+/// Decode bytes using a Cardigann definition's `encoding:` label (e.g.
+/// `windows-1251`); unknown/empty labels fall back to UTF-8 lossy.
+pub(crate) fn decode_body(bytes: &[u8], label: &str) -> String {
+    let label = label.trim();
+    if !label.is_empty()
+        && let Some(enc) = encoding_rs::Encoding::for_label(label.as_bytes())
+    {
+        return enc.decode(bytes).0.into_owned();
+    }
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
 pub(crate) fn direct_get(
     cx: &crate::Client,
     url: &str,
     hdrs: &[(String, String)],
     timeout_secs: u64,
+    encoding: &str,
 ) -> Result<(u16, String), String> {
     let mut req = cx
         .http
@@ -27,8 +40,8 @@ pub(crate) fn direct_get(
     let status = resp.status().as_u16();
     // The body matters on 403 too: a Cloudflare interstitial is recognisable
     // and solvable even when the definition did not declare `info_flaresolverr`.
-    let body = resp.text().map_err(|e| e.to_string())?;
-    Ok((status, body))
+    let bytes = resp.bytes().map_err(|e| e.to_string())?;
+    Ok((status, decode_body(&bytes, encoding)))
 }
 
 /// FlareSolverr fallback, or an error that says what to configure.
@@ -137,6 +150,7 @@ pub(crate) fn direct_get_primed(
     url: &str,
     hdrs: &[(String, String)],
     timeout_secs: u64,
+    encoding: &str,
 ) -> Result<(u16, String), String> {
     let jar = std::sync::Arc::new(reqwest::cookie::Jar::default());
     let client = crate::util::client_builder()
@@ -160,7 +174,8 @@ pub(crate) fn direct_get_primed(
     }
     let resp = req.send().map_err(|e| e.to_string())?;
     let status = resp.status().as_u16();
-    Ok((status, resp.text().map_err(|e| e.to_string())?))
+    let bytes = resp.bytes().map_err(|e| e.to_string())?;
+    Ok((status, decode_body(&bytes, encoding)))
 }
 
 pub(crate) fn fetch_once(
@@ -172,13 +187,15 @@ pub(crate) fn fetch_once(
     hdrs: &[(String, String)],
     timeout_secs: u64,
 ) -> Result<String, String> {
-    match direct_get(cx, url, hdrs, timeout_secs) {
+    let encoding = get(def, "encoding").and_then(Yaml::as_str).unwrap_or("");
+    match direct_get(cx, url, hdrs, timeout_secs, encoding) {
         Ok((s, b)) if (200..300).contains(&s) && !looks_like_challenge(&b) => Ok(b),
         Ok((s, b)) => {
             let challenge = looks_like_challenge(&b);
             if !challenge && !needs_flaresolverr(def) {
                 if !prime_url.is_empty()
-                    && let Ok((ps, pb)) = direct_get_primed(prime_url, url, hdrs, timeout_secs)
+                    && let Ok((ps, pb)) =
+                        direct_get_primed(prime_url, url, hdrs, timeout_secs, encoding)
                     && (200..300).contains(&ps)
                     && !looks_like_challenge(&pb)
                 {
@@ -292,7 +309,7 @@ pub(crate) fn bases_52bt(
         .find(|l| l.contains("52btbt"))
         .cloned()
         .unwrap_or_else(|| "https://www.52btbt.icu".to_string());
-    let page = direct_get(cx, &portal, &[], timeout_secs)
+    let page = direct_get(cx, &portal, &[], timeout_secs, "")
         .ok()
         .filter(|(s, _)| (200..300).contains(s))
         .map(|(_, b)| b);
@@ -639,4 +656,17 @@ fn filter_cat(rows: Vec<Torrent>, cat: &str) -> Vec<Torrent> {
             crate::util::matches_cat(cat, desc.as_deref())
         })
         .collect()
+}
+
+#[cfg(test)]
+mod encoding_tests {
+    #[test]
+    fn definition_encoding_decodes_cp1251_bytes() {
+        // "Привет" in windows-1251, which a lossy UTF-8 decode turned into `����`.
+        let bytes = [0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2];
+        assert_eq!(super::decode_body(&bytes, "windows-1251"), "Привет");
+        assert_eq!(super::decode_body("ok".as_bytes(), "UTF-8"), "ok");
+        assert!(super::decode_body(&bytes, "").contains('\u{fffd}'));
+        assert_eq!(super::decode_body("ok".as_bytes(), "no-such-codec"), "ok");
+    }
 }
