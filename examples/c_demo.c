@@ -7,6 +7,25 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Streaming callback: called on the worker thread, once per definition and
+ * once at the end (done != 0). */
+static int g_stream_defs = 0, g_stream_rows = 0;
+static void on_rows(const char *def_id, const char *rows_json, const char *error,
+                    int done, void *ud) {
+    (void)ud;
+    if (done) {
+        printf("stream: done (%d definitions, %d had rows)\n", g_stream_defs, g_stream_rows);
+        return;
+    }
+    g_stream_defs++;
+    if (rows_json) {
+        g_stream_rows++;
+        printf("stream: %s -> %.60s...\n", def_id, rows_json);
+    } else {
+        printf("stream: %s -> error: %.80s\n", def_id, error ? error : "?");
+    }
+}
+
 int main(int argc, char **argv) {
     const char *dir = (argc > 1 && strcmp(argv[1], "-") != 0) ? argv[1] : NULL;
     const char *query = argc > 2 ? argv[2] : "ubuntu";
@@ -25,6 +44,16 @@ int main(int argc, char **argv) {
         for (const char *p = ids; *p; p++) n += (*p == ',');
         printf("runnable definitions: %d (+%.0s)\n", n + 1, "");
         cardigann_string_free(ids);
+    }
+
+    if (argc > 3 && strcmp(argv[3], "stream") == 0) {
+        CardigannRequest *req = cardigann_search_stream(c, argc > 4 ? argv[4] : NULL, query,
+                                                        NULL, on_rows, NULL);
+        if (!req) {
+            fprintf(stderr, "stream: %s\n", cardigann_last_error());
+        } else {
+            cardigann_request_free(req); /* joins the worker */
+        }
     }
 
     char *rows = cardigann_search(c, "thepiratebay", query, NULL);

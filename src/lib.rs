@@ -19,6 +19,8 @@
 
 pub mod extract;
 pub mod ffi;
+#[cfg(feature = "jni")]
+pub mod jni_bridge;
 pub mod tpl;
 pub mod util;
 
@@ -27,6 +29,10 @@ mod engine;
 mod model;
 
 pub use model::{Audit, DefAudit, Torrent};
+
+/// Streaming emitter for [`Client::search_all_stream`]: `(def_id, result)`,
+/// called from worker threads as each definition finishes.
+pub type StreamEmit<'a> = dyn Fn(&str, Result<Vec<Torrent>, String>) + Sync + 'a;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -125,6 +131,20 @@ impl Client {
     /// Search every runnable definition under one call.
     pub fn search_all(&self, keywords: &str, cat: &str) -> Result<Vec<Torrent>, String> {
         engine::search_all(self, keywords, cat)
+    }
+
+    /// Streaming fan-out: calls `emit(def_id, result)` from worker threads as
+    /// each runnable definition finishes (rows or an error per definition).
+    /// `cancel` is checked before each definition starts. Returns how many
+    /// definitions answered; the caller aggregates.
+    pub fn search_all_stream(
+        &self,
+        keywords: &str,
+        cat: &str,
+        cancel: &std::sync::atomic::AtomicBool,
+        emit: &StreamEmit<'_>,
+    ) -> Result<usize, String> {
+        engine::search_all_stream(self, keywords, cat, cancel, emit)
     }
 
     /// Load one definition file as JSON (for callers that want to inspect it).

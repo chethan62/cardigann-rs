@@ -44,6 +44,26 @@ char *cardigann_search_all(CardigannClient *c, const char *query, const char *ca
 char *cardigann_audit(CardigannClient *c);
 char *cardigann_runnable_ids(CardigannClient *c);
 
+/* Streaming search (async, callback-based).
+ *
+ * cardigann_search_stream() returns immediately and runs the search on a
+ * worker thread. cb is invoked once per definition (done == 0, with either
+ * rows_json or error non-NULL) and once at the end (done == 1, other pointers
+ * NULL). def_id NULL/empty streams every runnable definition; otherwise just
+ * that one. The callback runs on the worker thread — keep it fast and
+ * thread-safe (e.g. post to a queue). cb/user_data must stay valid until
+ * cardigann_request_free() returns; that call joins the worker, after which
+ * the callback will not run again. */
+typedef void (*cardigann_rows_cb)(const char *def_id, const char *rows_json,
+                                  const char *error, int done, void *user_data);
+typedef struct CardigannRequest CardigannRequest;
+
+CardigannRequest *cardigann_search_stream(CardigannClient *c, const char *def_id,
+                                          const char *query, const char *cat,
+                                          cardigann_rows_cb cb, void *user_data);
+void cardigann_request_cancel(CardigannRequest *req);
+void cardigann_request_free(CardigannRequest *req);
+
 void cardigann_string_free(char *s);
 const char *cardigann_last_error(void);
 const char *cardigann_version(void);

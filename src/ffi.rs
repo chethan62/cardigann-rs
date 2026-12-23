@@ -17,8 +17,10 @@
 
 use crate::{Client, Config};
 use std::cell::RefCell;
-use std::ffi::{CStr, CString, c_char, c_int};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 thread_local! {
     static LAST_ERROR: RefCell<CString> = RefCell::new(CString::new("").unwrap());
@@ -209,6 +211,140 @@ pub extern "C" fn cardigann_runnable_ids(c: *mut CardigannClient) -> *mut c_char
     })
 }
 
+/// Streaming callback: called once per definition (`done == 0`: either
+/// `rows_json` or `error` is non-NULL) and once at the end (`done == 1`, the
+/// other three pointers NULL). Invoked on a worker thread — the callback and
+/// `user_data` must be valid until `cardigann_request_free` returns.
+pub type CardigannRowsCallback = Option<
+    unsafe extern "C" fn(
+        def_id: *const c_char,
+        rows_json: *const c_char,
+        error: *const c_char,
+        done: c_int,
+        user_data: *mut c_void,
+    ),
+>;
+
+/// `user_data` is an opaque C pointer; the C caller guarantees it is safe to
+/// use from the worker thread until `cardigann_request_free` returns.
+#[derive(Clone, Copy)]
+struct UserData(*mut c_void);
+// SAFETY: forwarded verbatim to the C callback on the worker thread; the
+// contract is documented in the header (valid until request_free returns).
+unsafe impl Send for UserData {}
+unsafe impl Sync for UserData {}
+
+impl UserData {
+    /// Method (not field access) so closures capture the whole `UserData`,
+    /// which `Send`/`Sync`, rather than the raw field.
+    fn ptr(self) -> *mut c_void {
+        self.0
+    }
+}
+
+/// Handle for one streaming search; owns the worker thread.
+pub struct CardigannRequest {
+    cancel: Arc<AtomicBool>,
+    join: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+/// Start a streaming search on a worker thread and return immediately.
+/// `def_id` non-empty: one definition; NULL/empty: every runnable definition.
+/// Callback order: per-definition results, then one final `done = 1` call.
+/// Returns NULL (with `cardigann_last_error`) on bad arguments.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_search_stream(
+    c: *mut CardigannClient,
+    def_id: *const c_char,
+    query: *const c_char,
+    cat: *const c_char,
+    cb: CardigannRowsCallback,
+    user_data: *mut c_void,
+) -> *mut CardigannRequest {
+    guard(std::ptr::null_mut(), || {
+        let h = client_ref(c)?;
+        let q = unsafe { opt_str(query) }
+            .ok_or("missing query")?
+            .to_string();
+        let cat_s = unsafe { opt_str(cat) }.unwrap_or("All").to_string();
+        let one = unsafe { opt_str(def_id) }
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| s.trim().to_string());
+        let cfg = h.inner.cfg.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
+        let ud = UserData(user_data);
+        let join = std::thread::spawn(move || {
+            let cx = Client::new(cfg);
+            let emit = |id: &str, res: Result<Vec<crate::Torrent>, String>| {
+                let Some(f) = cb else { return };
+                let cid = CString::new(id).unwrap_or_default();
+                match &res {
+                    Ok(rows) => {
+                        let json = serde_json::to_string(rows).unwrap_or_else(|_| "[]".into());
+                        let cjson = CString::new(json).unwrap_or_default();
+                        // SAFETY: callback + user_data outlive the worker
+                        // (cardigann_request_free joins before returning).
+                        unsafe { f(cid.as_ptr(), cjson.as_ptr(), std::ptr::null(), 0, ud.ptr()) };
+                    }
+                    Err(e) => {
+                        let cerr = CString::new(e.replace('\0', " ")).unwrap_or_default();
+                        // SAFETY: as above.
+                        unsafe { f(cid.as_ptr(), std::ptr::null(), cerr.as_ptr(), 0, ud.ptr()) };
+                    }
+                }
+            };
+            match &one {
+                Some(id) => emit(id, cx.search(id, &q, &cat_s)),
+                None => {
+                    // Sync failures surface as the final (done=1) call below.
+                    let _ = cx.search_all_stream(&q, &cat_s, &worker_cancel, &emit);
+                }
+            }
+            if let Some(f) = cb {
+                // SAFETY: as above.
+                unsafe {
+                    f(
+                        std::ptr::null(),
+                        std::ptr::null(),
+                        std::ptr::null(),
+                        1,
+                        ud.0,
+                    )
+                };
+            }
+        });
+        Ok(Box::into_raw(Box::new(CardigannRequest {
+            cancel,
+            join: Mutex::new(Some(join)),
+        })))
+    })
+}
+
+/// Ask the worker to stop before starting the next definition. Safe from any
+/// thread; NULL is a no-op.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_request_cancel(req: *mut CardigannRequest) {
+    if let Some(r) = unsafe { req.as_ref() } {
+        r.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Join the worker and free the request handle. After this returns the
+/// callback will not run again, so `user_data` may be freed. NULL is a no-op.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_request_free(req: *mut CardigannRequest) {
+    if req.is_null() {
+        return;
+    }
+    // SAFETY: pointer came from cardigann_search_stream and is used once.
+    let boxed = unsafe { Box::from_raw(req) };
+    let handle = boxed.join.lock().ok().and_then(|mut g| g.take());
+    if let Some(h) = handle {
+        let _ = h.join();
+    }
+}
+
 /// Release a string returned by this library. NULL is a no-op.
 #[unsafe(no_mangle)]
 pub extern "C" fn cardigann_string_free(s: *mut c_char) {
@@ -241,6 +377,72 @@ mod tests {
         }
         // SAFETY: pointers handed back by this library are valid C strings.
         unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+    }
+
+    static STREAM_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    static STREAM_DONE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    static STREAM_ERRORS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    unsafe extern "C" fn on_rows(
+        _id: *const c_char,
+        _rows: *const c_char,
+        error: *const c_char,
+        done: c_int,
+        _ud: *mut c_void,
+    ) {
+        use std::sync::atomic::Ordering::SeqCst;
+        STREAM_CALLS.fetch_add(1, SeqCst);
+        if done != 0 {
+            STREAM_DONE.fetch_add(1, SeqCst);
+        } else if !error.is_null() {
+            STREAM_ERRORS.fetch_add(1, SeqCst);
+        }
+    }
+
+    #[test]
+    fn stream_reports_one_definition_then_done() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let dir = std::env::temp_dir().join(format!("cardigann-ffi-stream-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("x.yml"),
+            "id: x\ntype: public\nlinks:\n  - https://x.invalid/\nsearch:\n  paths:\n    - path: s\n  rows:\n    selector: tr\n  fields:\n    title:\n      selector: a\n",
+        )
+        .unwrap();
+        let cdir = CString::new(dir.to_string_lossy().into_owned()).unwrap();
+        let c = cardigann_client_new(cdir.as_ptr(), std::ptr::null(), 2);
+        let id = CString::new("x").unwrap();
+        let q = CString::new("q").unwrap();
+        let req = cardigann_search_stream(
+            c,
+            id.as_ptr(),
+            q.as_ptr(),
+            std::ptr::null(),
+            Some(on_rows),
+            std::ptr::null_mut(),
+        );
+        assert!(!req.is_null(), "{}", s(cardigann_last_error()));
+        cardigann_request_free(req);
+        assert_eq!(STREAM_CALLS.load(SeqCst), 2, "one definition + done");
+        assert_eq!(
+            STREAM_ERRORS.load(SeqCst),
+            1,
+            "unreachable host is an error"
+        );
+        assert_eq!(STREAM_DONE.load(SeqCst), 1);
+
+        // bad args: NULL query → NULL request
+        let bad = cardigann_search_stream(
+            c,
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            None,
+            std::ptr::null_mut(),
+        );
+        assert!(bad.is_null());
+        cardigann_client_free(c);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -14,7 +14,7 @@ core; pick the lightest one that fits.
 > code stays MIT. The downloaded YAML files remain GPL-2.0.
 
 ## Contents
-[Quick start](#quick-start) · [Library](#library) · [CLI](#cli) · [HTTP / Docker](#http--docker) · [C ABI](#c-abi) · [Config](#config) · [Supported subset](#supported-subset) · [Architecture](#architecture)
+[Quick start](#quick-start) · [Library](#library) · [CLI](#cli) · [HTTP / Docker](#http--docker) · [C ABI](#c-abi) · [Kotlin / Android](#kotlin--android) · [Config](#config) · [Supported subset](#supported-subset) · [Architecture](#architecture)
 
 ## Quick start
 
@@ -47,6 +47,7 @@ curl 'localhost:8080/search?q=matrix&id=yts&limit=3'
 | `Client::new(Config)` / `Client::from_env()` | build the engine handle (one pooled HTTP client) |
 | `client.search(id, query, cat)` | one definition end to end (`cat` = `"All"`, `"Movies"`, `"TV"`, …) |
 | `client.search_all(query, cat)` | fan out over every runnable definition (12 threads) |
+| `client.search_all_stream(query, cat, &cancel, &emit)` | streaming fan-out: `emit(def_id, result)` per definition as it finishes, cancel flag checked between definitions |
 | `client.sync(force)` | fetch/refresh definitions from Jackett's GitHub (daily cache) |
 | `client.audit()` | `Audit { total, public, private, runnable, defs, errors }` |
 | `client.runnable_ids()` | ids whose audit is clean |
@@ -109,12 +110,45 @@ cardigann_client_free(c);
 | `cardigann_search_all(c, query, cat)` | JSON array of rows |
 | `cardigann_audit(c)` | JSON `Audit` |
 | `cardigann_runnable_ids(c)` | JSON array of ids |
+| `cardigann_search_stream(c, def_id, query, cat, cb, user_data)` | `CardigannRequest*` (NULL on error); `cb(def_id, rows_json, error, done, ud)` runs on a worker thread — once per definition (`done=0`) then once with `done=1`; `def_id` NULL streams all |
+| `cardigann_request_cancel(req)` | ask the worker to stop before the next definition |
+| `cardigann_request_free(req)` | join the worker and free the request (no callback runs after it returns) |
 | `cardigann_string_free(s)` | free a returned string |
 | `cardigann_last_error()` | thread-local reason for the last NULL/-1, valid until the next call on that thread |
 | `cardigann_version()` | version string |
 
 Row JSON matches the `Torrent` struct. Every entry point is panic-safe (a panic
 becomes an error string, never unwinds into C) and NULL-checks its pointers.
+
+## Kotlin / Android
+
+`src/jni_bridge.rs` (feature `jni`) exposes the same `cardigann_*` C ABI functions
+as JNI native methods on `org.chethan.cardigann.CardigannNative`; the Kotlin
+wrapper is `android/src/main/kotlin/org/chethan/cardigann/Cardigann.kt`
+(pure Kotlin, no Android dependency beyond `System.loadLibrary`).
+
+```kotlin
+val cx = Cardigann(defsDir = null, flaresolverrUrl = "http://127.0.0.1:8191", timeoutSecs = 15)
+val rowsJson = cx.search("thepiratebay", "ubuntu")            // JSON array
+cx.use {
+    val req = it.searchStream(query = "ubuntu") { id, rows, err, done ->
+        if (done) log("stream finished") else log("$id: ${rows ?: err}")
+    }
+    req.use { /* req.cancel() to stop early */ }               // close() joins the worker
+}
+```
+
+```bash
+# Android arm64 .so → app/src/main/jniLibs/arm64-v8a/libcardigann.so
+cargo build --release --features jni --target aarch64-linux-android
+# JVM smoke test of the very same JNI symbols (Java mirror in tests/jni/)
+cargo build --release --features jni
+javac -d /tmp/jnismoke tests/jni/org/chethan/cardigann/*.java
+java -cp /tmp/jnismoke -Djava.library.path=target/release org.chethan.cardigann.JniSmoke <defs-dir>
+```
+
+The callback is invoked on a worker thread (post to the main thread / a
+`Flow`); it stays valid until `CardigannRequest.close()` returns.
 
 ## Config
 

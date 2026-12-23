@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.0] - 2026-12-23
+
+### Added
+- **Streaming search**: `Client::search_all_stream(keywords, cat, &cancel, &emit)`
+  emits `(def_id, result)` as each runnable definition finishes (same 12-way
+  chunking as `search_all`; cancel flag checked between definitions).
+- **C ABI streaming**: `cardigann_search_stream(c, def_id, query, cat, cb, user_data)`
+  returns a `CardigannRequest*` immediately and calls `cb(def_id, rows_json,
+  error, done, ud)` on a worker thread — per definition, then a final
+  `done = 1`; `cardigann_request_cancel()` stops before the next definition,
+  `cardigann_request_free()` joins the worker and frees the handle.
+- **Kotlin / Android (JNI)**: `src/jni_bridge.rs` behind the `jni` feature
+  (optional `jni` dependency). Every `native*` method delegates to the same
+  `cardigann_*` C ABI functions, so Kotlin runs on the exact surface C and
+  C++ embedders use. Kotlin wrapper `android/.../Cardigann.kt` (`Cardigann`,
+  `CardigannRequest`, `CardigannCallback`), plus a JVM smoke test that mirrors
+  the Kotlin native-method shape (`tests/jni/`).
+- `examples/c_demo.c` demonstrates the streaming callback (`... stream <def>`).
+
 ## [0.1.0] - 2026-12-23
 
 ### Added

@@ -1,6 +1,6 @@
 [package]
 name = "cardigann-rs"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 description = "Clean-room Cardigann (Jackett YAML) engine: embeddable Rust library, CLI and HTTP server"
@@ -22,7 +22,13 @@ path = "src/bin/cardigann.rs"
 name = "cardigann-server"
 path = "src/bin/cardigann-server.rs"
 
+[features]
+# Kotlin/Android (JNI) bridge: org.chethan.cardigann.CardigannNative.
+# Desktop builds don't need it; Android builds pass --features jni.
+jni = ["dep:jni"]
+
 [dependencies]
+jni = { version = "0.22", optional = true }
 # working HTTP (rustls: no OpenSSL to link; blocking API keeps the engine sync).
 reqwest = { version = "0.13", default-features = false, features = [
     "blocking",

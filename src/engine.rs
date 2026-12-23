@@ -579,14 +579,64 @@ pub(crate) fn search_all(cx: &Client, keywords: &str, cat: &str) -> Result<Vec<T
             failures[0]
         ));
     }
-    if cat != "All" {
-        rows.retain(|r| {
+    Ok(filter_cat(rows, cat))
+}
+
+/// Fan out over every runnable definition, calling `emit(id, result)` as soon
+/// as each definition finishes (same 12-way chunking as `search_all`).
+/// `cancel` is checked before each definition starts. Returns how many
+/// definitions answered; nothing is aggregated here.
+pub(crate) fn search_all_stream(
+    cx: &Client,
+    keywords: &str,
+    cat: &str,
+    cancel: &std::sync::atomic::AtomicBool,
+    emit: &crate::StreamEmit<'_>,
+) -> Result<usize, String> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    sync_defs(&cx.http, &cx.cfg.defs_dir, false)?;
+    let dir = &cx.cfg.defs_dir;
+    let ids = runnable_ids(dir);
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let answered = AtomicUsize::new(0);
+    let per = ids.len().div_ceil(12).max(1);
+    let timeout_secs = cx.cfg.timeout_secs;
+    std::thread::scope(|s| {
+        for chunk in ids.chunks(per) {
+            let answered = &answered;
+            s.spawn(move || {
+                for id in chunk {
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let res = load_def(&def_path(dir, id), id)
+                        .and_then(|def| fetch_def(cx, &def, id, keywords, cat, timeout_secs))
+                        .map(|rows| filter_cat(rows, cat));
+                    if res.is_ok() {
+                        answered.fetch_add(1, Ordering::Relaxed);
+                    }
+                    emit(id, res);
+                }
+            });
+        }
+    });
+    Ok(answered.load(Ordering::Relaxed))
+}
+
+/// Local category bucket filter (Jackett's `Movies/HD` → `Movies / HD`).
+fn filter_cat(rows: Vec<Torrent>, cat: &str) -> Vec<Torrent> {
+    if cat == "All" {
+        return rows;
+    }
+    rows.into_iter()
+        .filter(|r| {
             let desc = r
                 .category_desc
                 .as_deref()
                 .map(|d| d.replacen('/', " / ", 1));
             crate::util::matches_cat(cat, desc.as_deref())
-        });
-    }
-    Ok(rows)
+        })
+        .collect()
 }
