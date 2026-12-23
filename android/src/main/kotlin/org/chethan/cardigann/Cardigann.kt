@@ -103,6 +103,7 @@ class Cardigann @JvmOverloads constructor(
     }
 
     companion object {
+        @JvmStatic
         fun version(): String = CardigannNative.nativeVersion()
     }
 }

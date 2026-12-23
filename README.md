@@ -122,6 +122,13 @@ becomes an error string, never unwinds into C) and NULL-checks its pointers.
 
 ## Kotlin / Android
 
+A ready-to-run Gradle sample app lives in
+[`samples/android-stream/`](samples/android-stream/): one `MainActivity` that
+streams a search through the JNI bridge (`Cardigann.searchStreamFlow`) and
+appends rows as definitions finish. The Kotlin wrapper is also a plain Android
+library module (`android/build.gradle.kts`, plugin `com.android.library`,
+namespace `org.chethan.cardigann`), so an app can just depend on it.
+
 `src/jni_bridge.rs` (feature `jni`) exposes the same `cardigann_*` C ABI functions
 as JNI native methods on `org.chethan.cardigann.CardigannNative`; the Kotlin
 wrapper is `android/src/main/kotlin/org/chethan/cardigann/Cardigann.kt`
@@ -147,8 +154,18 @@ javac -d /tmp/jnismoke tests/jni/org/chethan/cardigann/*.java
 java -cp /tmp/jnismoke -Djava.library.path=target/release org.chethan.cardigann.JniSmoke <defs-dir>
 ```
 
-The callback is invoked on a worker thread (post to the main thread / a
-`Flow`); it stays valid until `CardigannRequest.close()` returns.
+Streaming is available two ways: `searchStream(callback)` (callback, no
+dependencies) and `searchStreamFlow(query, …)` returning
+`Flow<CardigannEvent>` (`Rows` / `Failed` / `Done`, needs
+`kotlinx-coroutines-core`; leaving the collection cancels + joins the worker).
+The callback is invoked on a worker thread; it stays valid until
+`CardigannRequest.close()` returns.
+
+The wrapper is compiled here with Gradle/AGP 9 (built-in Kotlin — no
+`org.jetbrains.kotlin.android` plugin): `:cardigann:compileDebugKotlin` and
+`:app:assembleDebug` pass, the APK ships `lib/arm64-v8a/libcardigann.so`, and
+the compiled Kotlin `Cardigann` class was run on the JVM against the desktop
+`.so` (`search`, `searchStream` → rows + done).
 
 ## Config
 

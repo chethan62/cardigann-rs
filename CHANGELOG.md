@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Kotlin streaming as a coroutine `Flow`: `Cardigann.searchStreamFlow(...)`
+  emits `CardigannEvent.Rows(defId, rowsJson)` / `Failed(defId, error)` per
+  definition then `Done` (`callbackFlow`; needs `kotlinx-coroutines-core`).
+- `samples/android-stream/`: Gradle Android sample app calling the JNI
+  streaming API (programmatic `MainActivity`, `:cardigann` library module at
+  `android/`, `build-native.sh`, APK verified to bundle
+  `lib/arm64-v8a/libcardigann.so`).
+- `Cardigann.version()` is `@JvmStatic`; wrapper ships as an Android library
+  module (`android/build.gradle.kts`, AGP 9 built-in Kotlin).
+
 ## [0.2.0] - 2026-12-23
 
 ### Added
