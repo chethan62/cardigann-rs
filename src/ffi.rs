@@ -445,6 +445,64 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    static ALL_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    static ALL_DONE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    unsafe extern "C" fn on_all_rows(
+        _id: *const c_char,
+        _rows: *const c_char,
+        _error: *const c_char,
+        done: c_int,
+        _ud: *mut c_void,
+    ) {
+        use std::sync::atomic::Ordering::SeqCst;
+        ALL_CALLS.fetch_add(1, SeqCst);
+        if done != 0 {
+            ALL_DONE.fetch_add(1, SeqCst);
+        }
+    }
+
+    #[test]
+    fn stream_with_null_def_id_fans_out_over_all_runnable() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let base =
+            std::env::temp_dir().join(format!("cardigann-ffi-streamall-{}", std::process::id()));
+        let dir = base.join("defs");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Mark the cache fresh so search_all_stream does not sync the whole
+        // Jackett catalogue into this temp dir (stamp lives beside `defs/`).
+        std::fs::write(
+            base.join("fetched_at"),
+            std::time::UNIX_EPOCH
+                .elapsed()
+                .map(|d| d.as_secs())
+                .unwrap_or(0)
+                .to_string(),
+        )
+        .unwrap();
+        let yml = "id: {id}\ntype: public\nlinks:\n  - https://{id}.invalid/\nsearch:\n  paths:\n    - path: s\n  rows:\n    selector: tr\n  fields:\n    title:\n      selector: a\n";
+        for id in ["a", "b"] {
+            std::fs::write(dir.join(format!("{id}.yml")), yml.replace("{id}", id)).unwrap();
+        }
+        let cdir = CString::new(dir.to_string_lossy().into_owned()).unwrap();
+        let c = cardigann_client_new(cdir.as_ptr(), std::ptr::null(), 2);
+        let q = CString::new("q").unwrap();
+        let req = cardigann_search_stream(
+            c,
+            std::ptr::null(),
+            q.as_ptr(),
+            std::ptr::null(),
+            Some(on_all_rows),
+            std::ptr::null_mut(),
+        );
+        assert!(!req.is_null(), "{}", s(cardigann_last_error()));
+        cardigann_request_free(req);
+        assert_eq!(ALL_CALLS.load(SeqCst), 3, "two definitions + done");
+        assert_eq!(ALL_DONE.load(SeqCst), 1);
+        cardigann_client_free(c);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn c_abi_round_trip() {
         // Self-contained one-definition dir so the test needs no fixture set.
