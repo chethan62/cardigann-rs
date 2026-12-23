@@ -5,7 +5,8 @@ COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 RUN cargo build --release --locked --bin cardigann-server --bin cardigann
 
-FROM debian:bookworm-slim
+# Same Debian release as the builder (rust:1-slim is trixie, glibc 2.41).
+FROM debian:trixie-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
