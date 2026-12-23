@@ -18,6 +18,7 @@
 //! ```
 
 pub mod extract;
+pub mod ffi;
 pub mod tpl;
 pub mod util;
 
@@ -132,6 +133,9 @@ impl Client {
         defs::load_def(&path, id)
     }
 }
+
+#[cfg(test)]
+mod testutil;
 
 #[cfg(test)]
 mod tests;

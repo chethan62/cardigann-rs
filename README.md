@@ -10,10 +10,11 @@ core; pick the lightest one that fits.
 
 > Definitions are GPL-2.0 content from [Jackett](https://github.com/Jackett/Jackett)
 > and are **fetched at runtime** into `~/.local/share/cardigann/definitions`
-> (or `CARDIGANN_DIR`) — never bundled — so this crate stays MIT.
+> (or `CARDIGANN_DIR`) — never bundled or redistributed — so this crate's own
+> code stays MIT. The downloaded YAML files remain GPL-2.0.
 
 ## Contents
-[Quick start](#quick-start) · [Library](#library) · [CLI](#cli) · [HTTP / Docker](#http--docker) · [Config](#config) · [Supported subset](#supported-subset) · [Architecture](#architecture)
+[Quick start](#quick-start) · [Library](#library) · [CLI](#cli) · [HTTP / Docker](#http--docker) · [C ABI](#c-abi) · [Config](#config) · [Supported subset](#supported-subset) · [Architecture](#architecture)
 
 ## Quick start
 
@@ -84,6 +85,37 @@ public definition and the unsupported feature counts.
 or run the binary directly: `CARDIGANN_PORT=8080 cardigann-server`. The
 definitions cache lives in the `/data` volume.
 
+## C ABI
+
+`cargo build --release` emits `libcardigann.so` (cdylib) and `libcardigann.a`
+(staticlib) plus `include/cardigann.h`. Worked example: `examples/c_demo.c`
+(`cc examples/c_demo.c -Iinclude -Ltarget/release -lcardigann -o c_demo`).
+
+```c
+CardigannClient *c = cardigann_client_new(defs_dir, flaresolverr_url, 15);
+char *rows = cardigann_search(c, "thepiratebay", "ubuntu", NULL); // JSON array
+if (!rows) fprintf(stderr, "%s\n", cardigann_last_error());
+cardigann_string_free(rows);
+cardigann_client_free(c);
+```
+
+| Function | Returns |
+|---|---|
+| `cardigann_client_new(defs_dir, flaresolverr_url, timeout_secs)` | handle, or NULL (`defs_dir`/url may be NULL = defaults; timeout 0 = 15 s) |
+| `cardigann_client_free(c)` | — |
+| `cardigann_add_link(c, def_id, url)` | 0 / -1 (extra link tried before the definition's own, e.g. magnetissimo → bitmagnet) |
+| `cardigann_sync(c, force)` | definitions on disk / -1 |
+| `cardigann_search(c, def_id, query, cat)` | JSON array of rows (NULL on error; `def_id` NULL = `search_all`; `cat` NULL = "All") |
+| `cardigann_search_all(c, query, cat)` | JSON array of rows |
+| `cardigann_audit(c)` | JSON `Audit` |
+| `cardigann_runnable_ids(c)` | JSON array of ids |
+| `cardigann_string_free(s)` | free a returned string |
+| `cardigann_last_error()` | thread-local reason for the last NULL/-1, valid until the next call on that thread |
+| `cardigann_version()` | version string |
+
+Row JSON matches the `Torrent` struct. Every entry point is panic-safe (a panic
+becomes an error string, never unwinds into C) and NULL-checks its pointers.
+
 ## Config
 
 | Env | Default | Meaning |
@@ -145,8 +177,13 @@ cargo test
 ```
 
 Tests are fixture-driven (`tests/fixtures/cardigann/`: TPB, 1337x, YTS, 52bt +
-saved search pages) — no network needed.
+saved search pages). The HTML/JSON bodies are committed; the GPL-2.0 YAML
+definitions are downloaded on first run from Jackett at a pinned commit into
+`target/cardigann-defs/` (override with `CARDIGANN_TEST_DEFS`), so no GPL content
+is redistributed in this repo.
 
 ## License
 
-MIT (this crate). Jackett definitions fetched at runtime remain GPL-2.0.
+MIT for this crate's code. Jackett's definition YAMLs are GPL-2.0 content: they
+are fetched on demand and never committed, bundled, or redistributed here, so
+copies on your machine stay under GPL-2.0.

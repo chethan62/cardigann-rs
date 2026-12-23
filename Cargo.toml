@@ -11,6 +11,8 @@ categories = ["api-bindings", "command-line-utilities"]
 [lib]
 name = "cardigann"
 path = "src/lib.rs"
+# rlib for Rust embedders, cdylib/staticlib for the C ABI (include/cardigann.h).
+crate-type = ["rlib", "cdylib", "staticlib"]
 
 [[bin]]
 name = "cardigann"

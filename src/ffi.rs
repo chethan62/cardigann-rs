@@ -1,0 +1,295 @@
+//! C ABI for non-Rust embedders (`include/cardigann.h`).
+//!
+//! Conventions:
+//! - returned `char*` strings are heap-allocated JSON; release them with
+//!   [`cardigann_string_free`].
+//! - a NULL / -1 return means failure; the reason is in
+//!   [`cardigann_last_error`] (thread-local, valid until the next call on that
+//!   thread).
+//! - `cat` may be NULL ("All"); `cardigann_search` with a NULL `def_id` is
+//!   `cardigann_search_all`.
+//! - every entry point is panic-safe: a panic becomes an error string, never
+//!   unwinds into C.
+//!
+//! C callers cannot honour Rust's `unsafe` contract, so the entry points stay
+//! safe to call and validate their pointers themselves (NULL checks, catch_unwind).
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
+use crate::{Client, Config};
+use std::cell::RefCell;
+use std::ffi::{CStr, CString, c_char, c_int};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+thread_local! {
+    static LAST_ERROR: RefCell<CString> = RefCell::new(CString::new("").unwrap());
+}
+
+fn set_err(s: impl Into<String>) {
+    let s = s.into().replace('\0', " ");
+    LAST_ERROR.with(|e| {
+        *e.borrow_mut() = CString::new(s).unwrap_or_default();
+    });
+}
+
+/// Client handle handed to C.
+pub struct CardigannClient {
+    inner: Client,
+}
+
+/// # Safety
+/// `p` must be NULL or a valid NUL-terminated string.
+unsafe fn opt_str<'a>(p: *const c_char) -> Option<&'a str> {
+    if p.is_null() {
+        return None;
+    }
+    // SAFETY: caller passes a NUL-terminated string (or NULL).
+    unsafe { CStr::from_ptr(p) }.to_str().ok()
+}
+
+fn c_out(s: String) -> *mut c_char {
+    CString::new(s)
+        .unwrap_or_else(|_| CString::new("null").unwrap())
+        .into_raw()
+}
+
+fn guard<T>(null: T, f: impl FnOnce() -> Result<T, String>) -> T {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(Ok(v)) => v,
+        Ok(Err(e)) => {
+            set_err(e);
+            null
+        }
+        Err(_) => {
+            set_err("panic in cardigann");
+            null
+        }
+    }
+}
+
+fn client_ref<'a>(c: *mut CardigannClient) -> Result<&'a mut CardigannClient, String> {
+    // SAFETY: the caller owns the pointer returned by cardigann_client_new.
+    unsafe { c.as_mut() }.ok_or_else(|| "null client".to_string())
+}
+
+/// Create a client. `defs_dir` / `flaresolverr_url` may be NULL (defaults);
+/// `timeout_secs` 0 = default (15).
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_client_new(
+    defs_dir: *const c_char,
+    flaresolverr_url: *const c_char,
+    timeout_secs: u64,
+) -> *mut CardigannClient {
+    guard(std::ptr::null_mut(), || {
+        let mut cfg = Config::default();
+        if let Some(d) = unsafe { opt_str(defs_dir) }
+            && !d.trim().is_empty()
+        {
+            cfg.defs_dir = d.trim().into();
+        }
+        if let Some(f) = unsafe { opt_str(flaresolverr_url) } {
+            cfg.flaresolverr_url = f.trim().to_string();
+        }
+        if timeout_secs > 0 {
+            cfg.timeout_secs = timeout_secs.clamp(1, 120);
+        }
+        Ok(Box::into_raw(Box::new(CardigannClient {
+            inner: Client::new(cfg),
+        })))
+    })
+}
+
+/// Free a client. NULL is a no-op.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_client_free(c: *mut CardigannClient) {
+    if !c.is_null() {
+        // SAFETY: pointer came from cardigann_client_new and is not used after.
+        drop(unsafe { Box::from_raw(c) });
+    }
+}
+
+/// Add a link for a definition id, tried before the definition's own links
+/// (e.g. "magnetissimo" -> "http://127.0.0.1:3333/torznab"). 0 = ok, -1 = error.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_add_link(
+    c: *mut CardigannClient,
+    def_id: *const c_char,
+    url: *const c_char,
+) -> c_int {
+    guard(-1, || {
+        let h = client_ref(c)?;
+        let id = unsafe { opt_str(def_id) }
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("missing def_id")?;
+        let u = unsafe { opt_str(url) }
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("missing url")?;
+        let mut cfg = h.inner.cfg.clone();
+        cfg.links
+            .entry(id.trim().to_string())
+            .or_default()
+            .push(u.trim().to_string());
+        h.inner = Client::new(cfg);
+        Ok(0)
+    })
+}
+
+/// Sync definitions (force != 0 refreshes). Returns the definitions on disk,
+/// or -1 on error.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_sync(c: *mut CardigannClient, force: c_int) -> c_int {
+    guard(-1, || {
+        let h = client_ref(c)?;
+        let n = h.inner.sync(force != 0)?;
+        c_int::try_from(n).map_err(|_| "definition count overflow".to_string())
+    })
+}
+
+/// Search one definition. Returns a JSON array of rows (free with
+/// cardigann_string_free) or NULL on error.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_search(
+    c: *mut CardigannClient,
+    def_id: *const c_char,
+    query: *const c_char,
+    cat: *const c_char,
+) -> *mut c_char {
+    guard(std::ptr::null_mut(), || {
+        let h = client_ref(c)?;
+        let q = unsafe { opt_str(query) }.ok_or("missing query")?;
+        let cat = unsafe { opt_str(cat) }.unwrap_or("All");
+        let rows = match unsafe { opt_str(def_id) }.filter(|s| !s.trim().is_empty()) {
+            Some(id) => h.inner.search(id.trim(), q, cat)?,
+            None => h.inner.search_all(q, cat)?,
+        };
+        Ok(c_out(
+            serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into()),
+        ))
+    })
+}
+
+/// Search every runnable definition. JSON array or NULL.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_search_all(
+    c: *mut CardigannClient,
+    query: *const c_char,
+    cat: *const c_char,
+) -> *mut c_char {
+    guard(std::ptr::null_mut(), || {
+        let h = client_ref(c)?;
+        let q = unsafe { opt_str(query) }.ok_or("missing query")?;
+        let cat = unsafe { opt_str(cat) }.unwrap_or("All");
+        let rows = h.inner.search_all(q, cat)?;
+        Ok(c_out(
+            serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into()),
+        ))
+    })
+}
+
+/// Coverage report as JSON (`Audit`). NULL on error.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_audit(c: *mut CardigannClient) -> *mut c_char {
+    guard(std::ptr::null_mut(), || {
+        let h = client_ref(c)?;
+        let a = h.inner.audit();
+        Ok(c_out(
+            serde_json::to_string(&a).unwrap_or_else(|_| "{}".into()),
+        ))
+    })
+}
+
+/// JSON array of runnable definition ids. NULL on error.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_runnable_ids(c: *mut CardigannClient) -> *mut c_char {
+    guard(std::ptr::null_mut(), || {
+        let h = client_ref(c)?;
+        let ids = h.inner.runnable_ids();
+        Ok(c_out(
+            serde_json::to_string(&ids).unwrap_or_else(|_| "[]".into()),
+        ))
+    })
+}
+
+/// Release a string returned by this library. NULL is a no-op.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_string_free(s: *mut c_char) {
+    if !s.is_null() {
+        // SAFETY: pointer came from CString::into_raw in this module.
+        drop(unsafe { CString::from_raw(s) });
+    }
+}
+
+/// Last error on this thread ("" when none). Owned by the library; copy it if
+/// you keep it past the next call.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_last_error() -> *const c_char {
+    LAST_ERROR.with(|e| e.borrow().as_ptr())
+}
+
+/// Library version string.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_version() -> *const c_char {
+    concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr() as *const c_char
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(p: *const c_char) -> String {
+        if p.is_null() {
+            return "<null>".into();
+        }
+        // SAFETY: pointers handed back by this library are valid C strings.
+        unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn c_abi_round_trip() {
+        // Self-contained one-definition dir so the test needs no fixture set.
+        let dir = std::env::temp_dir().join(format!("cardigann-ffi-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("x.yml"),
+            "id: x\ntype: public\nlinks:\n  - https://x.invalid/\nsearch:\n  paths:\n    - path: s\n  inputs:\n    q: \"{{ .Keywords }}\"\n  rows:\n    selector: tr\n  fields:\n    title:\n      selector: a\n",
+        )
+        .unwrap();
+        let cdir = CString::new(dir.to_string_lossy().into_owned()).unwrap();
+        let c = cardigann_client_new(cdir.as_ptr(), std::ptr::null(), 2);
+        assert!(!c.is_null(), "{}", s(cardigann_last_error()));
+        assert_eq!(s(cardigann_version()), env!("CARGO_PKG_VERSION"));
+
+        let audit = cardigann_audit(c);
+        assert!(!audit.is_null(), "{}", s(cardigann_last_error()));
+        let v: serde_json::Value = serde_json::from_str(&s(audit)).unwrap();
+        cardigann_string_free(audit);
+        assert_eq!(v["total"], 1);
+        assert_eq!(v["runnable"], 1);
+
+        let ids = cardigann_runnable_ids(c);
+        let ids_v: serde_json::Value = serde_json::from_str(&s(ids)).unwrap();
+        cardigann_string_free(ids);
+        assert_eq!(ids_v, serde_json::json!(["x"]));
+
+        let id = CString::new("x").unwrap();
+        let url = CString::new("https://y.invalid/").unwrap();
+        assert_eq!(cardigann_add_link(c, id.as_ptr(), url.as_ptr()), 0);
+
+        // error path: NULL query → NULL + thread-local error
+        let none = cardigann_search(c, id.as_ptr(), std::ptr::null(), std::ptr::null());
+        assert!(none.is_null());
+        assert!(s(cardigann_last_error()).contains("missing query"));
+        assert_eq!(
+            cardigann_add_link(c, std::ptr::null(), std::ptr::null()),
+            -1
+        );
+
+        // search against an unresolvable host: NULL, error mentions the def
+        let q = CString::new("q").unwrap();
+        let rows = cardigann_search(c, id.as_ptr(), q.as_ptr(), std::ptr::null());
+        assert!(rows.is_null());
+        assert!(s(cardigann_last_error()).contains("x:"));
+
+        cardigann_client_free(c);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

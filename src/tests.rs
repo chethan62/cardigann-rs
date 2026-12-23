@@ -296,7 +296,7 @@ fn address_page_rotating_subdomain_matches_the_page_js() {
 #[test]
 fn fixture_52bt_search_page_yields_rows() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cardigann");
-    let yml = fs::read_to_string(dir.join("52bt.yml")).unwrap();
+    let yml = crate::testutil::def_text("52bt.yml");
     let def: Yaml = serde_saphyr::from_str(yml.trim_start_matches('\u{feff}')).unwrap();
     let cfg = config_defaults(&def);
     let body = fs::read_to_string(dir.join("52bt-ubuntu.html")).unwrap();
@@ -341,7 +341,7 @@ search:
 
 #[test]
 fn runnable_ids_skips_a_blocked_definition() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cardigann");
+    let dir = crate::testutil::defs_dir();
     assert_eq!(
         runnable_ids(&dir),
         vec![
@@ -368,7 +368,7 @@ fn jackett_category_labels_survive_matches_cat() {
 
 #[test]
 fn fixture_1337x_audit_is_pinned() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cardigann");
+    let dir = crate::testutil::defs_dir();
     let a = audit_dir(&dir);
     assert_eq!(a.public, 4, "{:?}", a.errors);
     let by_id = |id: &str| -> Vec<String> {

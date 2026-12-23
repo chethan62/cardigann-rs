@@ -15,6 +15,12 @@
 - Dockerfile (multi-stage, distroless-style runtime) and CI workflow.
 - 29 unit/fixture tests covering templates, filters, extraction, solver
   fallbacks, 52bt mirror rotation and the audit.
+- **C ABI** (`src/ffi.rs`, `include/cardigann.h`) for in-process embedding from
+  C/C++/Go/Python: `cardigann_client_new/free`, `search`, `search_all`,
+  `audit`, `runnable_ids`, `sync`, `add_link`, `string_free`, `last_error`,
+  `version`; crate builds `cdylib` + `staticlib` alongside `rlib`.
+  Example: `examples/c_demo.c`. Panic-safe, NULL-checking, thread-local
+  error string.
 
 ### Notes
 - Jackett definition YAMLs are GPL-2.0 content; they are fetched at runtime

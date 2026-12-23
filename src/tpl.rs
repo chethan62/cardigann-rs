@@ -414,11 +414,7 @@ mod tests {
             ("uploader", ""),
         ]);
         let r = BTreeMap::new();
-        let def = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/cardigann/1337x.yml"
-        ))
-        .unwrap();
+        let def = crate::testutil::def_text("1337x.yml");
         let v: serde_json::Value = serde_saphyr::from_str(&def).unwrap();
         let paths = v["search"]["paths"].as_array().unwrap();
         let p0 = paths[0]["path"].as_str().unwrap();

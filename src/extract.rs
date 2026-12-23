@@ -1030,7 +1030,7 @@ mod tests {
     }
 
     fn load(name: &str) -> Yaml {
-        serde_saphyr::from_str(&fixture(name)).unwrap()
+        serde_saphyr::from_str(&crate::testutil::def_text(name)).unwrap()
     }
 
     #[test]
