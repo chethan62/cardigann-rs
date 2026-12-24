@@ -32,6 +32,7 @@ class MainActivity : Activity() {
     private lateinit var query: EditText
     private lateinit var defId: EditText
     private lateinit var fsUrl: EditText
+    private lateinit var extraLink: EditText
     private var streamJob: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -42,6 +43,7 @@ class MainActivity : Activity() {
         private const val KEY_QUERY = "query"
         private const val KEY_DEF_ID = "def_id"
         private const val KEY_FS = "flaresolverr_url"
+        private const val KEY_EXTRA = "extra_link"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,7 +75,12 @@ class MainActivity : Activity() {
         val button = Button(this).apply { text = "Stream search" }
         status = TextView(this).apply { text = "starting…" }
         results = TextView(this).apply { setTextIsSelectable(true) }
-        listOf(query, defId, fsUrl, button, status, results).forEach { layout.addView(it) }
+        extraLink = EditText(this).apply {
+            hint = "Extra link defId=url (optional), e.g. magnetissimo=http://127.0.0.1:3333/torznab"
+            setSingleLine(true)
+            setText(prefs.getString(KEY_EXTRA, ""))
+        }
+        listOf(query, defId, fsUrl, extraLink, button, status, results).forEach { layout.addView(it) }
         setContentView(ScrollView(this).apply { addView(layout) })
 
         try {
@@ -125,6 +132,15 @@ class MainActivity : Activity() {
             return
         }
         streamJob?.cancel() // cancels + joins the previous worker via awaitClose
+        extraLink.text.toString().trim().takeIf { it.contains('=') }?.let { spec ->
+            val d = spec.substringBefore('=').trim()
+            val u = spec.substringAfter('=').trim()
+            try {
+                cx.addLink(d, u)
+            } catch (t: Throwable) {
+                results.text = "addLink failed: ${t.message}\n"
+            }
+        }
         results.text = "streaming ${id ?: "all definitions"} for \"$text\"…\n\n"
         status.text = "streaming…"
         var defs = 0
@@ -158,6 +174,7 @@ class MainActivity : Activity() {
             .putString(KEY_QUERY, query.text.toString().trim())
             .putString(KEY_DEF_ID, defId.text.toString().trim())
             .putString(KEY_FS, fsUrl.text.toString().trim())
+            .putString(KEY_EXTRA, extraLink.text.toString().trim())
             .apply()
     }
 

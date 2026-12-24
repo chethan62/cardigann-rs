@@ -32,6 +32,12 @@ symbols). No device was attached, so the APK was not launched; the same JNI
 symbols + the compiled Kotlin `Cardigann` class were exercised on the JVM with
 the desktop `.so` (`searchStream` → rows, then `done`).
 
+The **Extra link** field (`defId=url`) adds a candidate link for one
+definition before its own `links:` — e.g. `magnetissimo=http://127.0.0.1:3333/torznab`
+points the localhost-only Magnetissimo definition at a bitmagnet Torznab feed
+(on USB: `adb reverse tcp:3333 tcp:3333`). The engine's `addLink` call does the
+rest; `rows` come back from the Torznab RSS (`rss > channel > item`).
+
 The **FlareSolverr URL** field rebuilds the `Cardigann` handle with that solver
 URL (empty = off), so the 403/challenge sites return rows. Over USB you can
 reach a solver running on the dev machine without touching Wi-Fi or firewall:
