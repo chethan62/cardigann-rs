@@ -15,12 +15,9 @@ bridge and appends rows per definition as they arrive.
 ## Build
 
 ```bash
-# 1. native library (needs the Android NDK + rust target aarch64-linux-android)
+# 1. native library (needs the Android NDK; cargo-ndk makes it one command)
 export ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/27.0.12077973
-export CC_aarch64_linux_android=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang
-export AR_aarch64_linux_android=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$CC_aarch64_linux_android
-./build-native.sh
+./build-native.sh        # uses cargo ndk -t arm64-v8a if installed, else cargo build
 
 # 2. APK (JDK 17+, Android SDK; AGP 9.x with built-in Kotlin)
 echo "sdk.dir=$HOME/Android/Sdk" > local.properties
