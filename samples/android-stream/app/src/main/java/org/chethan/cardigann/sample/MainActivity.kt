@@ -35,8 +35,11 @@ class MainActivity : Activity() {
     private var streamJob: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    private val prefs by lazy { getSharedPreferences("cardigann", MODE_PRIVATE) }
+
     companion object {
         private const val TAG = "CardigannSample"
+        private const val KEY_FS = "flaresolverr_url"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,6 +54,7 @@ class MainActivity : Activity() {
         fsUrl = EditText(this).apply {
             hint = "FlareSolverr URL (optional), e.g. http://127.0.0.1:8191"
             setSingleLine(true)
+            setText(prefs.getString(KEY_FS, ""))
         }
         val button = Button(this).apply { text = "Stream search" }
         status = TextView(this).apply { text = "starting…" }
@@ -129,6 +133,11 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        prefs.edit().putString(KEY_FS, fsUrl.text.toString().trim()).apply()
     }
 
     override fun onDestroy() {
