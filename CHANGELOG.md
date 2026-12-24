@@ -10,6 +10,7 @@
   `sync`/search on the phone failed TLS silently.
 
 ### Added
+- Sample: clearing the query mid-session also falls back to `ubuntu` immediately — on focus loss and when Stream search is tapped with a blank box (verified on device: clear query, tap Stream search → field refilled `ubuntu`, 1337x rows returned).
 - Sample: a cleared/saved-empty query falls back to the `ubuntu` default on launch (empty query can't search), so clearing all fields resets to the default form. Verified on device: saved values (`ubuntu` / `1337x` / `http://127.0.0.1:8191`) drive the actual request after restart — FlareSolverr log shows `https://1337x.to/sort-search/ubuntu/time/desc/1/` with `maxTimeout: 20000`.
 - Sample: query, definition id and FlareSolverr URL are persisted in `SharedPreferences` (`cardigann/{query,def_id,flaresolverr_url}`), saved in `onPause`, restored on launch — verified on device across force-stop + relaunch (`ubuntu` / `1337x` / `http://127.0.0.1:8191` all restored).
 - Sample: optional **FlareSolverr URL** field (rebuilds the engine handle;

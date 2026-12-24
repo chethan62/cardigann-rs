@@ -51,10 +51,15 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
+        val defaultQuery = "ubuntu"
         query = EditText(this).apply {
             hint = "query"
             // Cleared/never-saved query falls back to the default (empty can't search).
-            setText(prefs.getString(KEY_QUERY, "")?.ifEmpty { "ubuntu" } ?: "ubuntu")
+            setText(prefs.getString(KEY_QUERY, "")?.ifEmpty { defaultQuery } ?: defaultQuery)
+            // Leaving the field empty restores the default right away.
+            setOnFocusChangeListener { _, hasFocus ->
+                if (!hasFocus && text.isBlank()) setText(defaultQuery)
+            }
         }
         defId = EditText(this).apply {
             hint = "definition id (blank = every runnable definition)"
@@ -109,7 +114,10 @@ class MainActivity : Activity() {
     }
 
     private fun stream(q: String, id: String?) {
-        if (q.isEmpty()) return
+        val text = if (q.isEmpty()) {
+            query.setText("ubuntu")
+            "ubuntu"
+        } else q
         val cx = try {
             engineFor(fsUrl.text.toString().trim())
         } catch (t: Throwable) {
@@ -117,12 +125,12 @@ class MainActivity : Activity() {
             return
         }
         streamJob?.cancel() // cancels + joins the previous worker via awaitClose
-        results.text = "streaming ${id ?: "all definitions"} for \"$q\"…\n\n"
+        results.text = "streaming ${id ?: "all definitions"} for \"$text\"…\n\n"
         status.text = "streaming…"
         var defs = 0
         var rows = 0
         streamJob = scope.launch {
-            cx.searchStreamFlow(defId = id, query = q).collect { ev ->
+            cx.searchStreamFlow(defId = id, query = text).collect { ev ->
                 when (ev) {
                     is CardigannEvent.Rows -> {
                         defs++
