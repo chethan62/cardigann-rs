@@ -10,7 +10,7 @@
   `sync`/search on the phone failed TLS silently.
 
 ### Added
-- Sample: FlareSolverr URL is persisted in `SharedPreferences` (`cardigann/flaresolverr_url`), saved in `onPause`, restored on launch — verified on device across force-stop + relaunch.
+- Sample: query, definition id and FlareSolverr URL are persisted in `SharedPreferences` (`cardigann/{query,def_id,flaresolverr_url}`), saved in `onPause`, restored on launch — verified on device across force-stop + relaunch (`ubuntu` / `1337x` / `http://127.0.0.1:8191` all restored).
 - Sample: optional **FlareSolverr URL** field (rebuilds the engine handle;
   empty = off), 20 s per-definition timeout (cold solver solve ≈ 13 s), and
   `CardigannSample` logcat lines for rows/failed/done events.

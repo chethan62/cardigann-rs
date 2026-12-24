@@ -39,6 +39,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val TAG = "CardigannSample"
+        private const val KEY_QUERY = "query"
+        private const val KEY_DEF_ID = "def_id"
         private const val KEY_FS = "flaresolverr_url"
     }
 
@@ -49,8 +51,11 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        query = EditText(this).apply { hint = "query"; setText("ubuntu") }
-        defId = EditText(this).apply { hint = "definition id (blank = every runnable definition)" }
+        query = EditText(this).apply { hint = "query"; setText(prefs.getString(KEY_QUERY, "ubuntu")) }
+        defId = EditText(this).apply {
+            hint = "definition id (blank = every runnable definition)"
+            setText(prefs.getString(KEY_DEF_ID, ""))
+        }
         fsUrl = EditText(this).apply {
             hint = "FlareSolverr URL (optional), e.g. http://127.0.0.1:8191"
             setSingleLine(true)
@@ -137,7 +142,11 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        prefs.edit().putString(KEY_FS, fsUrl.text.toString().trim()).apply()
+        prefs.edit()
+            .putString(KEY_QUERY, query.text.toString().trim())
+            .putString(KEY_DEF_ID, defId.text.toString().trim())
+            .putString(KEY_FS, fsUrl.text.toString().trim())
+            .apply()
     }
 
     override fun onDestroy() {
