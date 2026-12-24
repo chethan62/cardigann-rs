@@ -2,6 +2,7 @@ package org.chethan.cardigann.sample
 
 import android.app.Activity
 import android.os.Bundle
+import android.util.Log
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
@@ -24,13 +25,19 @@ import org.chethan.cardigann.searchStreamFlow
  * app is just this file + the native library.
  */
 class MainActivity : Activity() {
-    private lateinit var engine: Cardigann
+    private var engine: Cardigann? = null
+    private var engineFs: String? = null
     private lateinit var status: TextView
     private lateinit var results: TextView
     private lateinit var query: EditText
     private lateinit var defId: EditText
+    private lateinit var fsUrl: EditText
     private var streamJob: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    companion object {
+        private const val TAG = "CardigannSample"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,21 +48,22 @@ class MainActivity : Activity() {
         }
         query = EditText(this).apply { hint = "query"; setText("ubuntu") }
         defId = EditText(this).apply { hint = "definition id (blank = every runnable definition)" }
+        fsUrl = EditText(this).apply {
+            hint = "FlareSolverr URL (optional), e.g. http://127.0.0.1:8191"
+            setSingleLine(true)
+        }
         val button = Button(this).apply { text = "Stream search" }
         status = TextView(this).apply { text = "starting…" }
         results = TextView(this).apply { setTextIsSelectable(true) }
-        listOf(query, defId, button, status, results).forEach { layout.addView(it) }
+        listOf(query, defId, fsUrl, button, status, results).forEach { layout.addView(it) }
         setContentView(ScrollView(this).apply { addView(layout) })
 
         try {
             // Writable app cache dir the engine syncs definitions into.
-            engine = Cardigann(
-                defsDir = filesDir.absolutePath + "/cardigann/definitions",
-                timeoutSecs = 12,
-            )
+            val cx = engineFor("")
             status.text = "cardigann ${Cardigann.version()} ready — syncing definitions…"
             scope.launch(Dispatchers.IO) {
-                val n = runCatching { engine.sync(false) }
+                val n = runCatching { cx.sync(false) }
                 runOnUiThread {
                     status.text = n.fold(
                         { "cardigann ${Cardigann.version()} — $it definitions on disk" },
@@ -72,26 +80,52 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Engine for the current FlareSolverr URL (rebuilt when the field changes). */
+    private fun engineFor(fs: String): Cardigann {
+        if (engine == null || engineFs != fs) {
+            engine?.close()
+            engine = Cardigann(
+                defsDir = filesDir.absolutePath + "/cardigann/definitions",
+                flaresolverrUrl = fs.ifEmpty { null },
+                // 20 s: a cold FlareSolverr challenge solve can take ~13 s.
+                timeoutSecs = 20,
+            )
+            engineFs = fs
+        }
+        return engine!!
+    }
+
     private fun stream(q: String, id: String?) {
         if (q.isEmpty()) return
+        val cx = try {
+            engineFor(fsUrl.text.toString().trim())
+        } catch (t: Throwable) {
+            status.text = "engine: ${t.message}"
+            return
+        }
         streamJob?.cancel() // cancels + joins the previous worker via awaitClose
         results.text = "streaming ${id ?: "all definitions"} for \"$q\"…\n\n"
         status.text = "streaming…"
         var defs = 0
         var rows = 0
         streamJob = scope.launch {
-            engine.searchStreamFlow(defId = id, query = q).collect { ev ->
+            cx.searchStreamFlow(defId = id, query = q).collect { ev ->
                 when (ev) {
                     is CardigannEvent.Rows -> {
                         defs++
                         rows++
+                        Log.d(TAG, "rows ${ev.defId}: ${ev.rowsJson.take(300)}")
                         results.append("${ev.defId}: ${ev.rowsJson.take(240)}\n\n")
                     }
                     is CardigannEvent.Failed -> {
                         defs++
+                        Log.d(TAG, "failed ${ev.defId}: ${ev.error}")
                         results.append("${ev.defId}: error ${ev.error}\n")
                     }
-                    CardigannEvent.Done -> status.text = "done — $defs definitions, $rows with rows"
+                    CardigannEvent.Done -> {
+                        Log.d(TAG, "done defs=$defs rows=$rows")
+                        status.text = "done — $defs definitions, $rows with rows"
+                    }
                 }
             }
         }
@@ -100,6 +134,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         streamJob?.cancel()
-        engine.close()
+        engine?.close()
     }
 }
