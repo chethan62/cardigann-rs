@@ -35,6 +35,13 @@ symbols). No device was attached, so the APK was not launched; the same JNI
 symbols + the compiled Kotlin `Cardigann` class were exercised on the JVM with
 the desktop `.so` (`searchStream` → rows, then `done`).
 
+The **FlareSolverr URL** field rebuilds the `Cardigann` handle with that solver
+URL (empty = off), so the 403/challenge sites return rows. Over USB you can
+reach a solver running on the dev machine without touching Wi-Fi or firewall:
+`adb reverse tcp:8191 tcp:8191` and enter `http://127.0.0.1:8191`. Per-definition
+timeout is 20 s — a cold FlareSolverr solve takes ~13 s (12 s timed out).
+Events are logged under tag `CardigannSample`.
+
 The app syncs definitions into `filesDir/cardigann/definitions` on first
 launch; it needs internet (use your own Wi-Fi; the phone-testing host rule
 about `localhost` applies to the dev machine, not to the device).

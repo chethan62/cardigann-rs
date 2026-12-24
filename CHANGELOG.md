@@ -10,6 +10,12 @@
   `sync`/search on the phone failed TLS silently.
 
 ### Added
+- Sample: optional **FlareSolverr URL** field (rebuilds the engine handle;
+  empty = off), 20 s per-definition timeout (cold solver solve ≈ 13 s), and
+  `CardigannSample` logcat lines for rows/failed/done events.
+- Verified on the OnePlus 13R via `adb reverse tcp:8191`: def id `1337x`,
+  solver `http://127.0.0.1:8191` → `done — 1 definitions, 1 with rows`, the
+  1337x row rendered after the solver solved the challenge.
 - Verified the Android streaming sample on a OnePlus 13R over adb: sync →
   593 definitions, Stream search → `done — 79 definitions, 50 with rows`,
   rows render per definition (magnet URIs included).
