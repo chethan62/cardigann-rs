@@ -51,7 +51,11 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        query = EditText(this).apply { hint = "query"; setText(prefs.getString(KEY_QUERY, "ubuntu")) }
+        query = EditText(this).apply {
+            hint = "query"
+            // Cleared/never-saved query falls back to the default (empty can't search).
+            setText(prefs.getString(KEY_QUERY, "")?.ifEmpty { "ubuntu" } ?: "ubuntu")
+        }
         defId = EditText(this).apply {
             hint = "definition id (blank = every runnable definition)"
             setText(prefs.getString(KEY_DEF_ID, ""))
