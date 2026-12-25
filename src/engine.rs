@@ -122,7 +122,10 @@ pub(crate) fn flare_get(
     let resp = cx
         .http
         .post(format!("{}/v1", fs_url.trim_end_matches('/')))
-        .timeout(std::time::Duration::from_secs(timeout_secs.max(10) + 5))
+        // Solvers (FlareSolverr, Byparr) may wait up to their own maxTimeout;
+        // an in-front adapter can raise it (slow proxy solves take ~30-90 s),
+        // so keep the HTTP wait well above the requested timeout.
+        .timeout(std::time::Duration::from_secs(timeout_secs.max(10) + 90))
         .json(&body)
         .send()
         .map_err(|e| format!("flaresolverr: {e}"))?;

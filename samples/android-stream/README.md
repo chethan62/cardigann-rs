@@ -45,6 +45,15 @@ reach a solver running on the dev machine without touching Wi-Fi or firewall:
 timeout is 20 s — a cold FlareSolverr solve takes ~13 s (12 s timed out).
 Events are logged under tag `CardigannSample`.
 
+Byparr (FlareSolverr-compatible API, stealth browser) also works through the
+same field: `http://127.0.0.1:8291` with `adb reverse tcp:8291 tcp:8291` for a
+Byparr container on `:8291`. For Cloudflare-blocked hosts (magnetcat, 52bt,
+torrentbyte) put a small adapter in front of Byparr that adds
+`X-Proxy-Server: socks5://127.0.0.1:9050` and raises `maxTimeout` (Tor solves
+take ~30–50 s; the engine waits `timeout + 90 s` for the solver HTTP reply).
+With the adapter on `:8292`: `adb reverse tcp:8291 tcp:8292` and enter
+`http://127.0.0.1:8291` — magnetcat and 52bt then return 20 rows each.
+
 The app syncs definitions into `filesDir/cardigann/definitions` on first
 launch; it needs internet (use your own Wi-Fi; the phone-testing host rule
 about `localhost` applies to the dev machine, not to the device).
