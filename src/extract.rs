@@ -1371,7 +1371,7 @@ search:
     #[test]
     fn structural_has_row_selector_matches_only_rows_with_magnet() {
         let def: Yaml = serde_saphyr::from_str(
-            "id: r\ntype: public\nsearch:\n  rows:\n    selector: 'tr:has(td:has(a[href^=\"magnet:?xt=\"])'\n  fields:\n    title:\n      selector: a\n",
+            "id: r\ntype: public\nsearch:\n  rows:\n    selector: tr:has(td:has(a[href^=\"magnet:?xt=\"]))\n  fields:\n    title:\n      selector: a\n",
         )
         .unwrap();
         let body = "<table><tr><td><a href=\"magnet:?xt=urn:btih:abc\">With magnet</a></td></tr>\
