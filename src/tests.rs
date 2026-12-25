@@ -71,6 +71,50 @@ search:
 }
 
 #[test]
+fn config_override_beats_definition_default_and_meta_lists_settings() {
+    use std::io::{Read, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let live = format!("http://{}", l.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for c in l.incoming() {
+            let Ok(mut c) = c else { break };
+            let mut buf = [0u8; 2048];
+            let _ = c.read(&mut buf);
+            let body = "<table><tr><td><a href=\"/t/1\">Overridden Row</a></td></tr></table>";
+            let _ = write!(
+                c,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+        }
+    });
+    let yaml = "id: t\ntype: public\nlinks:\n  - http://127.0.0.1:1/\nsettings:\n  - name: base\n    type: text\n    label: Base URL\n    default: \"http://127.0.0.1:1\"\nsearch:\n  paths:\n    - path: \"{{ .Config.base }}/search?q={{ .Keywords }}\"\n  rows:\n    selector: tr\n  fields:\n    title:\n      selector: a\n";
+    let def: Yaml = serde_saphyr::from_str(yaml).unwrap();
+    let mut cfg = Config::default();
+    // The definition's default points at a dead port and fails.
+    assert!(fetch_def(&Client::new(cfg.clone()), &def, "t", "x", "All", 3).is_err());
+    cfg.config
+        .entry("t".into())
+        .or_default()
+        .insert("base".into(), live);
+    let rows = fetch_def(&Client::new(cfg), &def, "t", "x", "All", 3).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].title, "Overridden Row");
+
+    let dir = std::env::temp_dir().join(format!("tx-cg-meta-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("t.yml"), yaml).unwrap();
+    let meta = definitions_meta(&dir);
+    let _ = fs::remove_dir_all(&dir);
+    assert_eq!(meta.len(), 1);
+    assert_eq!(meta[0]["id"], "t");
+    assert_eq!(meta[0]["settings"][0]["name"], "base");
+    assert_eq!(meta[0]["settings"][0]["type"], "text");
+    assert_eq!(meta[0]["settings"][0]["label"], "Base URL");
+}
+
+#[test]
 fn flaresolverr_fallback_solves_a_challenged_definition() {
     use std::io::{Read, Write};
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

@@ -135,6 +135,57 @@ pub extern "C" fn cardigann_add_link(
     })
 }
 
+/// Set one per-definition `settings:` value (the `{{ .Config.<key> }}`
+/// override). `value` NULL removes the override; `""` masks the definition's
+/// default. 0 = ok, -1 = error.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_set_config(
+    c: *mut CardigannClient,
+    def_id: *const c_char,
+    key: *const c_char,
+    value: *const c_char,
+) -> c_int {
+    guard(-1, || {
+        let h = client_ref(c)?;
+        let id = unsafe { opt_str(def_id) }
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("missing def_id")?
+            .trim()
+            .to_string();
+        let k = unsafe { opt_str(key) }
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("missing key")?
+            .trim()
+            .to_string();
+        let mut cfg = h.inner.cfg.clone();
+        let def_cfg = cfg.config.entry(id.clone()).or_default();
+        match unsafe { opt_str(value) } {
+            Some(v) => {
+                def_cfg.insert(k, v.to_string());
+            }
+            None => {
+                def_cfg.remove(&k);
+                if def_cfg.is_empty() {
+                    cfg.config.remove(&id);
+                }
+            }
+        }
+        h.inner = Client::new(cfg);
+        Ok(0)
+    })
+}
+
+/// JSON catalogue of the public definitions and their editable `settings:`
+/// inputs (`[{id, name, description, language, categories, settings:[{name,
+/// type, label, default, options}]}]`). Free with cardigann_string_free.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_definitions(c: *mut CardigannClient) -> *mut c_char {
+    guard(std::ptr::null_mut(), || {
+        let h = client_ref(c)?;
+        Ok(c_out(h.inner.definitions()))
+    })
+}
+
 /// Sync definitions (force != 0 refreshes). Returns the definitions on disk,
 /// or -1 on error.
 #[unsafe(no_mangle)]

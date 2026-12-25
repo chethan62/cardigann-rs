@@ -362,7 +362,13 @@ pub(crate) fn fetch_def(
     cat: &str,
     timeout_secs: u64,
 ) -> Result<Vec<crate::model::Torrent>, String> {
-    let cfg = config_defaults(def);
+    let mut cfg = config_defaults(def);
+    // User overrides from Config.config win over the definition's defaults.
+    if let Some(ov) = cx.cfg.config.get(id) {
+        for (k, v) in ov {
+            cfg.insert(k.clone(), v.clone());
+        }
+    }
     let cats = cat_ids(def, cat);
     let kw = crate::util::urlenc(keywords);
     let p = extract::render_path(def, 0, &cfg, &kw, &cats)

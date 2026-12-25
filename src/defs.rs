@@ -383,6 +383,89 @@ fn audit_one(dir: &Path, file: &str, a: &mut Audit) {
     });
 }
 
+/// Catalogue metadata for a settings UI: every public definition's identity
+/// plus its editable `settings:` inputs (in file order). `/` list is flattened
+/// like `config_defaults` does; private/unparsable files are skipped.
+pub fn definitions_meta(dir: &Path) -> Vec<serde_json::Value> {
+    let mut files: Vec<String> = match fs::read_dir(dir) {
+        Ok(it) => it
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".yml"))
+            .collect(),
+        Err(_) => return Vec::new(),
+    };
+    files.sort();
+    let mut out = Vec::new();
+    for f in &files {
+        let id = f.trim_end_matches(".yml");
+        let Ok(def) = load_def(&dir.join(f), id) else {
+            continue;
+        };
+        let categories: Vec<String> = get(&def, "caps")
+            .and_then(|c| get(c, "categories"))
+            .and_then(Yaml::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|c| get(c, "name").and_then(Yaml::as_str))
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        out.push(serde_json::json!({
+            "id": id,
+            "name": get(&def, "name").and_then(Yaml::as_str).unwrap_or(id),
+            "description": get(&def, "description").and_then(Yaml::as_str).unwrap_or(""),
+            "language": get(&def, "language").and_then(Yaml::as_str).unwrap_or(""),
+            "categories": categories,
+            "settings": settings_meta(&def),
+        }));
+    }
+    out
+}
+
+/// The `settings:` inputs of one definition, flattened and typed for a form:
+/// `{name, type, label, default, options}` (`default` is a string or null;
+/// `options` maps value -> display label for `select` inputs).
+fn settings_meta(def: &Yaml) -> Vec<serde_json::Value> {
+    let lists: Vec<&Yaml> = match get(def, "settings") {
+        Some(Yaml::Array(_)) => vec![get(def, "settings").unwrap()],
+        Some(Yaml::Object(groups)) => groups.values().collect(),
+        _ => Vec::new(),
+    };
+    let mut out = Vec::new();
+    for list in lists {
+        for it in list.as_array().into_iter().flatten() {
+            let Some(name) = get(it, "name").and_then(Yaml::as_str) else {
+                continue;
+            };
+            let default = match get(it, "default") {
+                Some(Yaml::String(s)) => s.clone(),
+                Some(Yaml::Bool(b)) => b.to_string(),
+                Some(Yaml::Number(n)) => n.to_string(),
+                _ => String::new(),
+            };
+            let has_default = get(it, "default").is_some();
+            let mut options = serde_json::Map::new();
+            if let Some(Yaml::Object(opts)) = get(it, "options") {
+                for (k, v) in opts {
+                    if let Some(s) = v.as_str() {
+                        options.insert(k.clone(), serde_json::Value::String(s.to_string()));
+                    }
+                }
+            }
+            out.push(serde_json::json!({
+                "name": name,
+                "type": get(it, "type").and_then(Yaml::as_str).unwrap_or("text"),
+                "label": get(it, "label").and_then(Yaml::as_str).unwrap_or(name),
+                "default": if has_default { serde_json::Value::String(default) } else { serde_json::Value::Null },
+                "options": options,
+            }));
+        }
+    }
+    out
+}
+
 pub fn audit_dir(dir: &Path) -> Audit {
     let mut a = Audit {
         total: 0,

@@ -32,6 +32,16 @@ void cardigann_client_free(CardigannClient *c);
  * 0 = ok, -1 = error. */
 int cardigann_add_link(CardigannClient *c, const char *def_id, const char *url);
 
+/* Per-definition `settings:` override (`{{ .Config.<key> }}`). `value` NULL
+ * removes the override; "" masks the definition's default. 0 = ok, -1 = err. */
+int cardigann_set_config(CardigannClient *c, const char *def_id,
+                         const char *key, const char *value);
+
+/* JSON array of public definitions with their settings inputs:
+ * [{id,name,description,language,categories,settings:[{name,type,label,
+ * default,options}]}]. Free with cardigann_string_free. */
+char *cardigann_definitions(CardigannClient *c);
+
 /* Sync definitions (force != 0 refreshes). Returns count on disk or -1. */
 int cardigann_sync(CardigannClient *c, int force);
 

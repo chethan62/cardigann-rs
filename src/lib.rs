@@ -48,6 +48,10 @@ pub struct Config {
     /// Extra links per definition id, tried before the definition's own
     /// `links:` — e.g. `magnetissimo` pointed at a local bitmagnet torznab.
     pub links: BTreeMap<String, Vec<String>>,
+    /// Per-definition user overrides for the definition's `settings:` values
+    /// (`{{ .Config.<key> }}`): `def_id -> key -> value`. An empty value masks
+    /// the definition's default; missing keys fall back to the default.
+    pub config: BTreeMap<String, BTreeMap<String, String>>,
     /// Per-definition request budget, seconds.
     pub timeout_secs: u64,
     /// User-Agent for direct requests.
@@ -60,6 +64,7 @@ impl Default for Config {
             defs_dir: defs::default_defs_dir(),
             flaresolverr_url: String::new(),
             links: BTreeMap::new(),
+            config: BTreeMap::new(),
             timeout_secs: 15,
             user_agent: "Mozilla/5.0 (X11; Linux x86_64) cardigann-rs".to_string(),
         }
@@ -121,6 +126,13 @@ impl Client {
     /// Ids of definitions the audit marks runnable.
     pub fn runnable_ids(&self) -> Vec<String> {
         defs::runnable_ids(&self.cfg.defs_dir)
+    }
+
+    /// JSON catalogue of every public definition with its editable `settings:`
+    /// inputs — what a settings UI needs to render the form.
+    pub fn definitions(&self) -> String {
+        serde_json::to_string(&defs::definitions_meta(&self.cfg.defs_dir))
+            .unwrap_or_else(|_| "[]".into())
     }
 
     /// Search one definition (syncs on first use when the cache is missing).
