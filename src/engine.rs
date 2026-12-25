@@ -562,7 +562,8 @@ pub(crate) fn search_one(
 pub(crate) fn search_all(cx: &Client, keywords: &str, cat: &str) -> Result<Vec<Torrent>, String> {
     sync_defs(&cx.http, &cx.cfg.defs_dir, false)?;
     let dir = &cx.cfg.defs_dir;
-    let ids = runnable_ids(dir);
+    let mut ids = runnable_ids(dir);
+    ids.retain(|id| !cx.cfg.disabled.contains(id));
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -624,7 +625,8 @@ pub(crate) fn search_all_stream(
     use std::sync::atomic::{AtomicUsize, Ordering};
     sync_defs(&cx.http, &cx.cfg.defs_dir, false)?;
     let dir = &cx.cfg.defs_dir;
-    let ids = runnable_ids(dir);
+    let mut ids = runnable_ids(dir);
+    ids.retain(|id| !cx.cfg.disabled.contains(id));
     if ids.is_empty() {
         return Ok(0);
     }

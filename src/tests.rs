@@ -71,6 +71,56 @@ search:
 }
 
 #[test]
+fn disabled_ids_are_skipped_by_search_all_but_single_search_still_runs() {
+    use std::io::{Read, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for c in l.incoming() {
+            let Ok(mut c) = c else { break };
+            let mut buf = [0u8; 4096];
+            let n = c.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let title = if req.contains("which=a") {
+                "Row A"
+            } else {
+                "Row B"
+            };
+            let body = format!("<table><tr><td><a href=\"/t\">{title}</a></td></tr></table>");
+            let _ = write!(
+                c,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+        }
+    });
+    let root = std::env::temp_dir().join(format!("tx-cg-dis-{}", std::process::id()));
+    let defs = root.join("definitions");
+    fs::create_dir_all(&defs).unwrap();
+    fs::write(root.join("fetched_at"), "9999999999").unwrap();
+    for id in ["a", "b"] {
+        let yaml = format!(
+            "id: {id}\ntype: public\nlinks:\n  - {base}/\nsearch:\n  paths:\n    - path: \"which={id}\"\n  rows:\n    selector: tr\n  fields:\n    title:\n      selector: a\n"
+        );
+        fs::write(defs.join(format!("{id}.yml")), yaml).unwrap();
+    }
+    let mut cfg = Config {
+        defs_dir: defs.clone(),
+        ..Config::default()
+    };
+    let all = Client::new(cfg.clone()).search_all("x", "All").unwrap();
+    assert_eq!(all.len(), 2, "both defs answer before disable");
+    cfg.disabled.insert("a".to_string());
+    let cx = Client::new(cfg);
+    let one = cx.search_all("x", "All").unwrap();
+    assert_eq!(one.len(), 1, "disabled def skipped: {one:?}");
+    assert_eq!(one[0].title, "Row B");
+    assert_eq!(cx.search("a", "x", "All").unwrap()[0].title, "Row A");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn config_override_beats_definition_default_and_meta_lists_settings() {
     use std::io::{Read, Write};
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

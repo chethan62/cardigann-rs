@@ -37,6 +37,10 @@ int cardigann_add_link(CardigannClient *c, const char *def_id, const char *url);
 int cardigann_set_config(CardigannClient *c, const char *def_id,
                          const char *key, const char *value);
 
+/* Exclude (disabled != 0) or include one definition in search_all / the
+ * streaming search; single-id search still runs it. 0 = ok, -1 = error. */
+int cardigann_set_disabled(CardigannClient *c, const char *def_id, int disabled);
+
 /* JSON array of public definitions with their settings inputs:
  * [{id,name,description,language,categories,settings:[{name,type,label,
  * default,options}]}]. Free with cardigann_string_free. */

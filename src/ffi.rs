@@ -175,6 +175,32 @@ pub extern "C" fn cardigann_set_config(
     })
 }
 
+/// Exclude/include one definition in `search_all` / the streaming search.
+/// `disabled != 0` = excluded; 0 = included. 0 = ok, -1 = error.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_set_disabled(
+    c: *mut CardigannClient,
+    def_id: *const c_char,
+    disabled: c_int,
+) -> c_int {
+    guard(-1, || {
+        let h = client_ref(c)?;
+        let id = unsafe { opt_str(def_id) }
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("missing def_id")?
+            .trim()
+            .to_string();
+        let mut cfg = h.inner.cfg.clone();
+        if disabled != 0 {
+            cfg.disabled.insert(id);
+        } else {
+            cfg.disabled.remove(&id);
+        }
+        h.inner = Client::new(cfg);
+        Ok(0)
+    })
+}
+
 /// JSON catalogue of the public definitions and their editable `settings:`
 /// inputs (`[{id, name, description, language, categories, settings:[{name,
 /// type, label, default, options}]}]`). Free with cardigann_string_free.

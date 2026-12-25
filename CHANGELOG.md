@@ -10,6 +10,9 @@
   `sync`/search on the phone failed TLS silently.
 
 ### Added
+- **Per-definition enable/disable**: `Config.disabled: BTreeSet<String>` ids are
+  skipped by `search_all` / `search_all_stream` (single-id `search` still
+  runs one); C ABI `cardigann_set_disabled(client, def_id, disabled)`.
 - **Per-definition `settings:` overrides**: `Config.config: def_id -> key ->
   value` overrides a definition's `settings:` defaults in `{{ .Config.x }}`
   (empty value masks the default); C ABI `cardigann_set_config(client,

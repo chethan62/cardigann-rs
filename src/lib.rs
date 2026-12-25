@@ -34,7 +34,7 @@ pub use model::{Audit, DefAudit, Torrent};
 /// called from worker threads as each definition finishes.
 pub type StreamEmit<'a> = dyn Fn(&str, Result<Vec<Torrent>, String>) + Sync + 'a;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 /// Client configuration. Every field is plain data: clone it, tweak it, hand
@@ -48,6 +48,9 @@ pub struct Config {
     /// Extra links per definition id, tried before the definition's own
     /// `links:` — e.g. `magnetissimo` pointed at a local bitmagnet torznab.
     pub links: BTreeMap<String, Vec<String>>,
+    /// Definition ids excluded from `search_all` / the streaming search
+    /// (per-definition enable/disable); single-id `search` still runs them.
+    pub disabled: BTreeSet<String>,
     /// Per-definition user overrides for the definition's `settings:` values
     /// (`{{ .Config.<key> }}`): `def_id -> key -> value`. An empty value masks
     /// the definition's default; missing keys fall back to the default.
@@ -64,6 +67,7 @@ impl Default for Config {
             defs_dir: defs::default_defs_dir(),
             flaresolverr_url: String::new(),
             links: BTreeMap::new(),
+            disabled: BTreeSet::new(),
             config: BTreeMap::new(),
             timeout_secs: 15,
             user_agent: "Mozilla/5.0 (X11; Linux x86_64) cardigann-rs".to_string(),
