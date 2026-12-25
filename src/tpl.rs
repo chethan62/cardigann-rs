@@ -64,6 +64,10 @@ impl Ctx<'_> {
             // (always `search` here) and the mode-specific slots, all empty.
             q if q.starts_with("Query.") => Val::Str(if q == "Query.Type" {
                 "search".to_string()
+            } else if q == "Query.Q" {
+                // Cardigann search mode: Query.Q is the user's keywords
+                // (rutor's path template builds its URL from it).
+                self.keywords.to_string()
             } else {
                 String::new()
             }),
@@ -449,6 +453,11 @@ mod tests {
         );
         assert_eq!(render("{{ .Query.Type }}", &cx), "search");
         assert_eq!(render("{{ .Query.Season }}", &cx), "");
+        // Cardigann search mode: .Query.Q is the keywords (rutor's path).
+        assert_eq!(
+            render("{{ if .Query.Q }}0100/{{ end }}{{ .Query.Q }}", &cx),
+            "0100/dune"
+        );
         assert_eq!(
             render("{{ if .Keywords }}{{ .Keywords }}{{ else }}x{{ end }}", &cx),
             "dune"

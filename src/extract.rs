@@ -190,6 +190,91 @@ fn split_contains(sel: &str) -> (String, Vec<String>) {
     (css.trim().to_string(), need)
 }
 
+/// Pull structural `:has(...)` clauses (e.g. rutor's
+/// `tr:has(td:has(a[href^="magnet:?xt="]))`) out of a row selector into
+/// descendant chains a row must satisfy — `scraper` doesn't support `:has`.
+fn split_structural_has(sel: &str) -> (String, Vec<Vec<String>>) {
+    let mut out = String::new();
+    let mut chains: Vec<Vec<String>> = Vec::new();
+    let mut i = 0;
+    while i < sel.len() {
+        if sel[i..].starts_with(":has(") {
+            let start = i + 5;
+            let (inner, next) = match find_matching_paren(sel, start) {
+                Some(v) => v,
+                None => {
+                    out.push_str(&sel[i..]);
+                    break;
+                }
+            };
+            let mut chain = Vec::new();
+            let (base, sub) = split_structural_has(&sel[start..inner]);
+            let base = base.trim();
+            if !base.is_empty() {
+                chain.push(base.to_string());
+            }
+            if let Some(first) = sub.into_iter().next() {
+                chain.extend(first);
+            }
+            if !chain.is_empty() {
+                chains.push(chain);
+            }
+            i = next;
+            continue;
+        }
+        let ch = sel[i..].chars().next().expect("char boundary");
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    (out.trim().to_string(), chains)
+}
+
+/// Index of the `)` closing a paren opened just before `start`;
+/// returns `(index, next_index_after_paren)`.
+fn find_matching_paren(s: &str, start: usize) -> Option<(usize, usize)> {
+    let b = s.as_bytes();
+    let mut depth = 1usize;
+    let mut j = start;
+    let mut quote: Option<u8> = None;
+    while j < b.len() {
+        let c = b[j];
+        match quote {
+            Some(q) => {
+                if c == b'\\' {
+                    j += 2;
+                    continue;
+                }
+                if c == q {
+                    quote = None;
+                }
+            }
+            None if c == b'"' || c == b'\'' => quote = Some(c),
+            None if c == b'(' => depth += 1,
+            None if c == b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((j, j + 1));
+                }
+            }
+            _ => {}
+        }
+        j += 1;
+    }
+    None
+}
+
+/// Does `el` have descendants matching every chain (each step a descendant
+/// of the previous one)?
+fn matches_chains(el: scraper::ElementRef, chains: &[Vec<String>]) -> bool {
+    chains.iter().all(|chain| match chain.split_first() {
+        Some((first, rest)) => scraper::Selector::parse(first).is_ok_and(|sel| {
+            el.select(&sel)
+                .any(|child| rest.is_empty() || matches_chains(child, &[rest.to_vec()]))
+        }),
+        None => true,
+    })
+}
+
 fn passes(el: &scraper::ElementRef, need: &[String]) -> bool {
     let text: String = el.text().collect::<Vec<_>>().join(" ");
     need.iter().all(|n| match n.strip_prefix('!') {
@@ -236,12 +321,13 @@ fn extract_html(
 ) -> Vec<Fields> {
     let doc = scraper::Html::parse_document(body);
     let (css, need) = split_contains(rows_sel);
+    let (css, chains) = split_structural_has(&css);
     let Ok(sel) = scraper::Selector::parse(&css) else {
         return vec![];
     };
     let fields_spec = get(search, "fields");
     doc.select(&sel)
-        .filter(|el| passes(el, &need))
+        .filter(|el| passes(el, &need) && matches_chains(*el, &chains))
         .map(|row| {
             let mut out = Fields::new();
             let Some(spec) = fields_spec.and_then(Yaml::as_object) else {
@@ -1280,5 +1366,24 @@ search:
         assert!(d.contains("2011"), "{d}");
         assert!(fuzzytime("12:25am").unwrap().contains("00:25"));
         assert!(timeago("3 days ago").is_some());
+    }
+
+    #[test]
+    fn structural_has_row_selector_matches_only_rows_with_magnet() {
+        let def: Yaml = serde_saphyr::from_str(
+            "id: r\ntype: public\nsearch:\n  rows:\n    selector: 'tr:has(td:has(a[href^=\"magnet:?xt=\"])'\n  fields:\n    title:\n      selector: a\n",
+        )
+        .unwrap();
+        let body = "<table><tr><td><a href=\"magnet:?xt=urn:btih:abc\">With magnet</a></td></tr>\
+                    <tr><td><a href=\"/details/1\">No magnet</a></td></tr></table>";
+        let rows = extract(
+            &def,
+            body,
+            &std::collections::BTreeMap::new(),
+            "ubuntu",
+            &[],
+        );
+        assert_eq!(rows.len(), 1, "expected only the magnet row");
+        assert_eq!(rows[0]["title"], "With magnet");
     }
 }

@@ -218,7 +218,9 @@ pub(crate) fn fetch_once(
             flare_or_err(cx, id, url, timeout_secs, &reason)
         }
         Err(e) => {
-            if !needs_flaresolverr(def) {
+            // Connection/TLS failures (ISP resets, stale DNS pins) are often
+            // solved by the browser solver too: try it whenever one is set.
+            if !needs_flaresolverr(def) && cx.cfg.flaresolverr_url.trim().is_empty() {
                 return Err(format!("{id}: {e}"));
             }
             flare_or_err(cx, id, url, timeout_secs, &format!("{id}: {e}"))
