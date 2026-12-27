@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0] - 2026-12-27
 
 ### Fixed
 - Android TLS: `util::client_builder` now installs bundled Mozilla roots
