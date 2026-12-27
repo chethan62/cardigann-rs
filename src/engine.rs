@@ -354,6 +354,11 @@ pub(crate) fn bases_52bt(
     hosts
 }
 
+/// Definitions are I/O-bound (hundreds of tiny YAML sites); 12 workers made a
+/// 596-definition sweep take 25–45 s even when every site answered or timed out
+/// quickly. 48 keeps the sweep bounded while staying modest on threads.
+const CARDIGANN_WORKERS: usize = 48;
+
 /// Whole-definition wall-clock budget: `timeout_secs` is the definition's
 /// deadline, not each HTTP attempt's. Multi-link definitions used to spend
 /// `links × timeout` (52bt's four hosts = ~4×), which dominated the search
@@ -589,7 +594,7 @@ pub(crate) fn search_all(cx: &Client, keywords: &str, cat: &str) -> Result<Vec<T
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let per = ids.len().div_ceil(12).max(1);
+    let per = ids.len().div_ceil(CARDIGANN_WORKERS).max(1);
     let timeout_secs = cx.cfg.timeout_secs;
     let results: Vec<Result<Vec<Torrent>, String>> = std::thread::scope(|s| {
         let handles: Vec<_> = ids
@@ -653,7 +658,7 @@ pub(crate) fn search_all_stream(
         return Ok(0);
     }
     let answered = AtomicUsize::new(0);
-    let per = ids.len().div_ceil(12).max(1);
+    let per = ids.len().div_ceil(CARDIGANN_WORKERS).max(1);
     let timeout_secs = cx.cfg.timeout_secs;
     std::thread::scope(|s| {
         for chunk in ids.chunks(per) {
