@@ -594,32 +594,30 @@ pub(crate) fn search_all(cx: &Client, keywords: &str, cat: &str) -> Result<Vec<T
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let per = ids.len().div_ceil(CARDIGANN_WORKERS).max(1);
     let timeout_secs = cx.cfg.timeout_secs;
-    let results: Vec<Result<Vec<Torrent>, String>> = std::thread::scope(|s| {
-        let handles: Vec<_> = ids
-            .chunks(per)
-            .map(|chunk| {
-                s.spawn(move || -> Vec<Result<Vec<Torrent>, String>> {
-                    chunk
-                        .iter()
-                        .map(|id| {
-                            load_def(&def_path(dir, id), id).and_then(|def| {
-                                fetch_def(cx, &def, id, keywords, cat, timeout_secs)
-                            })
-                        })
-                        .collect()
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| {
-                h.join()
-                    .unwrap_or_else(|_| vec![Err("cardigann worker panicked".into())])
-            })
-            .collect()
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let slots: std::sync::Mutex<Vec<Option<Result<Vec<Torrent>, String>>>> =
+        std::sync::Mutex::new((0..ids.len()).map(|_| None).collect());
+    let workers = ids.len().min(CARDIGANN_WORKERS).max(1);
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(id) = ids.get(i) else { break };
+                    let r = load_def(&def_path(dir, id), id)
+                        .and_then(|def| fetch_def(cx, &def, id, keywords, cat, timeout_secs));
+                    let mut slots = slots.lock().unwrap_or_else(|e| e.into_inner());
+                    slots[i] = Some(r);
+                }
+            });
+        }
     });
+    let mut results = slots.into_inner().unwrap_or_else(|e| e.into_inner());
+    let results: Vec<Result<Vec<Torrent>, String>> = results
+        .drain(..)
+        .map(|r| r.unwrap_or_else(|| Err("cardigann worker panicked".into())))
+        .collect();
     let mut rows = Vec::new();
     let mut failures = Vec::new();
     for r in results {
@@ -639,7 +637,8 @@ pub(crate) fn search_all(cx: &Client, keywords: &str, cat: &str) -> Result<Vec<T
 }
 
 /// Fan out over every runnable definition, calling `emit(id, result)` as soon
-/// as each definition finishes (same 12-way chunking as `search_all`).
+/// as each definition finishes; workers pull from a shared queue so one slow
+/// definition never blocks a whole chunk of others.
 /// `cancel` is checked before each definition starts. Returns how many
 /// definitions answered; nothing is aggregated here.
 pub(crate) fn search_all_stream(
@@ -658,16 +657,20 @@ pub(crate) fn search_all_stream(
         return Ok(0);
     }
     let answered = AtomicUsize::new(0);
-    let per = ids.len().div_ceil(CARDIGANN_WORKERS).max(1);
+    let next = AtomicUsize::new(0);
     let timeout_secs = cx.cfg.timeout_secs;
+    let workers = ids.len().min(CARDIGANN_WORKERS).max(1);
     std::thread::scope(|s| {
-        for chunk in ids.chunks(per) {
+        for _ in 0..workers {
             let answered = &answered;
+            let next = &next;
             s.spawn(move || {
-                for id in chunk {
+                loop {
                     if cancel.load(Ordering::Relaxed) {
                         break;
                     }
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(id) = ids.get(i) else { break };
                     let res = load_def(&def_path(dir, id), id)
                         .and_then(|def| fetch_def(cx, &def, id, keywords, cat, timeout_secs))
                         .map(|rows| filter_cat(rows, cat));
