@@ -354,6 +354,19 @@ pub(crate) fn bases_52bt(
     hosts
 }
 
+/// Whole-definition wall-clock budget: `timeout_secs` is the definition's
+/// deadline, not each HTTP attempt's. Multi-link definitions used to spend
+/// `links × timeout` (52bt's four hosts = ~4×), which dominated the search
+/// tail even after the per-request cap.
+fn secs_left(deadline: std::time::Instant, now: std::time::Instant) -> Option<u64> {
+    let rem = deadline.saturating_duration_since(now);
+    if rem.is_zero() {
+        None
+    } else {
+        Some(rem.as_millis().div_ceil(1000).clamp(1, 12) as u64)
+    }
+}
+
 pub(crate) fn fetch_def(
     cx: &crate::Client,
     def: &Yaml,
@@ -362,6 +375,8 @@ pub(crate) fn fetch_def(
     cat: &str,
     timeout_secs: u64,
 ) -> Result<Vec<crate::model::Torrent>, String> {
+    let timeout_secs = timeout_secs.clamp(1, 12);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
     let mut cfg = config_defaults(def);
     // User overrides from Config.config win over the definition's defaults.
     if let Some(ov) = cx.cfg.config.get(id) {
@@ -416,12 +431,19 @@ pub(crate) fn fetch_def(
         links.clone()
     };
     let bases = if id == "52bt" {
-        bases_52bt(cx, &bases, timeout_secs, now_secs().saturating_mul(1000))
+        let portal_budget = secs_left(deadline, std::time::Instant::now())
+            .unwrap_or(1)
+            .min(timeout_secs);
+        bases_52bt(cx, &bases, portal_budget, now_secs().saturating_mul(1000))
     } else {
         bases
     };
     let mut last_err = format!("{id}: no link answered");
     for b in &bases {
+        let Some(attempt_secs) = secs_left(deadline, std::time::Instant::now()) else {
+            last_err = format!("{id}: definition timed out after {timeout_secs}s");
+            break;
+        };
         let url = if p.starts_with("http") {
             p.clone()
         } else {
@@ -429,7 +451,7 @@ pub(crate) fn fetch_def(
         };
         let url = append_inputs(def, url, &cfg, keywords, &cats, 0);
         let prime = links.first().cloned().unwrap_or_default();
-        match fetch_once(cx, def, id, &url, &prime, &hdrs, timeout_secs) {
+        match fetch_once(cx, def, id, &url, &prime, &hdrs, attempt_secs) {
             Ok(body) => {
                 let base = if b.is_empty() {
                     links.first().cloned().unwrap_or_default()
@@ -673,6 +695,21 @@ fn filter_cat(rows: Vec<Torrent>, cat: &str) -> Vec<Torrent> {
 
 #[cfg(test)]
 mod encoding_tests {
+    #[test]
+    fn per_definition_deadline_never_exceeds_the_budget() {
+        let base = std::time::Instant::now();
+        let deadline = base + std::time::Duration::from_secs(8);
+        assert_eq!(super::secs_left(deadline, base), Some(8));
+        assert_eq!(
+            super::secs_left(deadline, base + std::time::Duration::from_millis(7600)),
+            Some(1)
+        );
+        assert_eq!(
+            super::secs_left(deadline, base + std::time::Duration::from_secs(8)),
+            None
+        );
+    }
+
     #[test]
     fn definition_encoding_decodes_cp1251_bytes() {
         // "Привет" in windows-1251, which a lossy UTF-8 decode turned into `����`.
