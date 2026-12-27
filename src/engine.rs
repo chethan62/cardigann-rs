@@ -600,8 +600,11 @@ pub(crate) fn search_all(cx: &Client, keywords: &str, cat: &str) -> Result<Vec<T
         std::sync::Mutex::new((0..ids.len()).map(|_| None).collect());
     let workers = ids.len().min(CARDIGANN_WORKERS).max(1);
     std::thread::scope(|s| {
+        let ids = &ids;
+        let next = &next;
+        let slots = &slots;
         for _ in 0..workers {
-            s.spawn(|| {
+            s.spawn(move || {
                 loop {
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(id) = ids.get(i) else { break };
@@ -661,6 +664,7 @@ pub(crate) fn search_all_stream(
     let timeout_secs = cx.cfg.timeout_secs;
     let workers = ids.len().min(CARDIGANN_WORKERS).max(1);
     std::thread::scope(|s| {
+        let ids = &ids;
         for _ in 0..workers {
             let answered = &answered;
             let next = &next;
