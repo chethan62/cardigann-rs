@@ -7,6 +7,8 @@ use crate::util::now_secs;
 use crate::{Client, extract, tpl};
 use serde_json::Value as Yaml;
 
+type DefResult = Result<Vec<Torrent>, String>;
+
 /// Direct GET with the browser user agent; the error text keeps the HTTP
 /// status so the caller can tell a 403 from a dead host.
 /// Decode bytes using a Cardigann definition's `encoding:` label (e.g.
@@ -596,9 +598,9 @@ pub(crate) fn search_all(cx: &Client, keywords: &str, cat: &str) -> Result<Vec<T
     }
     let timeout_secs = cx.cfg.timeout_secs;
     let next = std::sync::atomic::AtomicUsize::new(0);
-    let slots: std::sync::Mutex<Vec<Option<Result<Vec<Torrent>, String>>>> =
+    let slots: std::sync::Mutex<Vec<Option<DefResult>>> =
         std::sync::Mutex::new((0..ids.len()).map(|_| None).collect());
-    let workers = ids.len().min(CARDIGANN_WORKERS).max(1);
+    let workers = ids.len().clamp(1, CARDIGANN_WORKERS);
     std::thread::scope(|s| {
         let ids = &ids;
         let next = &next;
@@ -617,7 +619,7 @@ pub(crate) fn search_all(cx: &Client, keywords: &str, cat: &str) -> Result<Vec<T
         }
     });
     let mut results = slots.into_inner().unwrap_or_else(|e| e.into_inner());
-    let results: Vec<Result<Vec<Torrent>, String>> = results
+    let results: Vec<DefResult> = results
         .drain(..)
         .map(|r| r.unwrap_or_else(|| Err("cardigann worker panicked".into())))
         .collect();
@@ -662,7 +664,7 @@ pub(crate) fn search_all_stream(
     let answered = AtomicUsize::new(0);
     let next = AtomicUsize::new(0);
     let timeout_secs = cx.cfg.timeout_secs;
-    let workers = ids.len().min(CARDIGANN_WORKERS).max(1);
+    let workers = ids.len().clamp(1, CARDIGANN_WORKERS);
     std::thread::scope(|s| {
         let ids = &ids;
         for _ in 0..workers {
