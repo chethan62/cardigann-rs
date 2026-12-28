@@ -135,6 +135,36 @@ pub extern "C" fn cardigann_add_link(
     })
 }
 
+/// Remove a previously added extra link for a definition id. Idempotent:
+/// removing a link that isn't configured still returns 0. 0 = ok, -1 = error.
+#[unsafe(no_mangle)]
+pub extern "C" fn cardigann_remove_link(
+    c: *mut CardigannClient,
+    def_id: *const c_char,
+    url: *const c_char,
+) -> c_int {
+    guard(-1, || {
+        let h = client_ref(c)?;
+        let id = unsafe { opt_str(def_id) }
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("missing def_id")?;
+        let u = unsafe { opt_str(url) }
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("missing url")?;
+        let mut cfg = h.inner.cfg.clone();
+        let key = id.trim().to_string();
+        let target = u.trim();
+        if let Some(list) = cfg.links.get_mut(&key) {
+            list.retain(|x| x != target);
+            if list.is_empty() {
+                cfg.links.remove(&key);
+            }
+        }
+        h.inner = Client::new(cfg);
+        Ok(0)
+    })
+}
+
 /// Set one per-definition `settings:` value (the `{{ .Config.<key> }}`
 /// override). `value` NULL removes the override; `""` masks the definition's
 /// default. 0 = ok, -1 = error.
@@ -610,6 +640,10 @@ mod tests {
         let id = CString::new("x").unwrap();
         let url = CString::new("https://y.invalid/").unwrap();
         assert_eq!(cardigann_add_link(c, id.as_ptr(), url.as_ptr()), 0);
+        assert_eq!(cardigann_remove_link(c, std::ptr::null(), url.as_ptr()), -1);
+        assert_eq!(cardigann_remove_link(c, id.as_ptr(), url.as_ptr()), 0);
+        // removing again is idempotent
+        assert_eq!(cardigann_remove_link(c, id.as_ptr(), url.as_ptr()), 0);
 
         // error path: NULL query → NULL + thread-local error
         let none = cardigann_search(c, id.as_ptr(), std::ptr::null(), std::ptr::null());

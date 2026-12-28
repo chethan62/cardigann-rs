@@ -31,6 +31,7 @@ void cardigann_client_free(CardigannClient *c);
 /* Extra link for a definition id, tried before the definition's own links.
  * 0 = ok, -1 = error. */
 int cardigann_add_link(CardigannClient *c, const char *def_id, const char *url);
+int cardigann_remove_link(CardigannClient *c, const char *def_id, const char *url);
 
 /* Per-definition `settings:` override (`{{ .Config.<key> }}`). `value` NULL
  * removes the override; "" masks the definition's default. 0 = ok, -1 = err. */

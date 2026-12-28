@@ -228,6 +228,28 @@ pub extern "system" fn Java_org_chethan_cardigann_CardigannNative_nativeAddLink<
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_org_chethan_cardigann_CardigannNative_nativeRemoveLink<'caller>(
+    mut unowned_env: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    handle: jlong,
+    def_id: JString<'caller>,
+    url: JString<'caller>,
+) -> jint {
+    unowned_env
+        .with_env(|_env: &mut Env<'caller>| -> JResult<jint> {
+            let id = req_java_string(&def_id, "defId")?;
+            let u = req_java_string(&url, "url")?;
+            let (ci, cu) = (to_c_opt(Some(&id)), to_c_opt(Some(&u)));
+            Ok(ffi::cardigann_remove_link(
+                as_client(handle),
+                c_ptr(&ci),
+                c_ptr(&cu),
+            ))
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_org_chethan_cardigann_CardigannNative_nativeSetConfig<'caller>(
     mut unowned_env: EnvUnowned<'caller>,
     _this: JObject<'caller>,

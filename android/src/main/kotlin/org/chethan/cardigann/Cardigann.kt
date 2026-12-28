@@ -53,6 +53,13 @@ class Cardigann @JvmOverloads constructor(
         }
     }
 
+    /** Remove a previously added extra link; applies to the live client, idempotent. */
+    fun removeLink(defId: String, url: String) {
+        if (CardigannNative.nativeRemoveLink(handle, defId, url) != 0) {
+            error("cardigann: " + CardigannNative.nativeLastError())
+        }
+    }
+
     /** Per-definition `settings:` override; `value = null` removes it, `""` masks the default. */
     fun setConfig(defId: String, key: String, value: String?) {
         if (CardigannNative.nativeSetConfig(handle, defId, key, value) != 0) {
@@ -136,6 +143,7 @@ internal object CardigannNative {
     external fun nativeClientNew(defsDir: String?, flaresolverrUrl: String?, timeoutSecs: Long): Long
     external fun nativeClientFree(handle: Long)
     external fun nativeAddLink(handle: Long, defId: String, url: String): Int
+    external fun nativeRemoveLink(handle: Long, defId: String, url: String): Int
     external fun nativeSetConfig(handle: Long, defId: String, key: String, value: String?): Int
     external fun nativeSetDisabled(handle: Long, defId: String, disabled: Boolean): Int
     external fun nativeDefinitions(handle: Long): String

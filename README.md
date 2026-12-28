@@ -105,6 +105,7 @@ cardigann_client_free(c);
 | `cardigann_client_new(defs_dir, flaresolverr_url, timeout_secs)` | handle, or NULL (`defs_dir`/url may be NULL = defaults; timeout 0 = 15 s) |
 | `cardigann_client_free(c)` | — |
 | `cardigann_add_link(c, def_id, url)` | 0 / -1 (extra link tried before the definition's own, e.g. magnetissimo → bitmagnet) |
+| `cardigann_remove_link(c, def_id, url)` | 0 / -1 (remove an extra link; idempotent; applies to the live client) |
 | `cardigann_set_config(c, def_id, key, value)` | 0 / -1 — per-definition `settings:` override (`{{ .Config.<key> }}`); `value` NULL removes the override, `""` masks the default |
 | `cardigann_set_disabled(c, def_id, disabled)` | 0 / -1 — exclude (`disabled != 0`) or include a definition in `search_all` / the streaming search; single-id `search` still runs it |
 | `cardigann_definitions(c)` | JSON catalogue `[{id, name, description, language, categories, settings:[{name, type, label, default, options}]}]` for a settings UI |
