@@ -3,6 +3,7 @@
 [![CI](https://github.com/chethan62/cardigann-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/chethan62/cardigann-rs/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/chethan62/cardigann-rs)](https://github.com/chethan62/cardigann-rs/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Docker Pulls](https://img.shields.io/docker/pulls/chethan62/cardigann-rs)](https://hub.docker.com/r/chethan62/cardigann-rs)
 [![Rust 2024](https://img.shields.io/badge/rust-2024-orange.svg)](https://www.rust-lang.org)
 
 Clean-room **Cardigann** (Jackett YAML) engine for public indexers — one Rust
