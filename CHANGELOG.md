@@ -2,10 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Android default definitions directory:** `dirs::data_local_dir()` is `None`
+  on Android, so `default_defs_dir()` fell back to `./cardigann/definitions`
+  against the unwritable `/` cwd (empty catalogue, `sync` unable to save). On
+  Android it now derives the package from `/proc/self/cmdline` and uses
+  `/data/user/0/<pkg>/files/cardigann/definitions`; explicit paths still win.
+
 ### Docs
 
-- README: always pass an explicit definitions directory on Android — the
-  default `dirs::data_local_dir()` is `None` there and falls back to `./cardigann/definitions`.
+- README: default definitions-dir resolution on Android.
 
 ## [0.3.0] - 2026-12-27
 

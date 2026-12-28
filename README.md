@@ -169,13 +169,14 @@ On Android, reqwest's rustls-platform-verifier has no reachable cert store
 roots (`webpki-root-certs`, Android target only) — without that every HTTPS
 handshake fails and `sync` writes nothing.
 
-**Always pass an explicit definitions directory on Android.** The default
+**On Android the default resolves to the app's private storage.** The default
 (`defsDir = null`, `CARDIGANN_DIR` unset, `cardigann_client_new(NULL, ...)`,
-`Config::default()`) uses `dirs::data_local_dir()`, which is `None` on Android,
-so it falls back to a `cardigann/definitions` path relative to the process cwd
-— `/` on a device, which is unwritable, leaving the catalogue empty and `sync`
-unable to save anything. Resolve the app's private storage yourself (for example
-`File(context.filesDir, "cardigann/definitions")`) and pass that path.
+`Config::default()`) uses `dirs::data_local_dir()`, which is `None` on Android
+(no XDG dirs, cwd is `/`). Instead of that broken `./cardigann/definitions`
+fallback, the crate reads the package name from `/proc/self/cmdline` and uses
+`/data/user/0/<pkg>/files/cardigann/definitions`. Passing an explicit path
+(for example `File(context.filesDir, "cardigann/definitions")`) still overrides
+the default.
 
 The wrapper is compiled here with Gradle/AGP 9 (built-in Kotlin — no
 `org.jetbrains.kotlin.android` plugin): `:cardigann:compileDebugKotlin` and

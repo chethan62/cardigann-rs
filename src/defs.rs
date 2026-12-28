@@ -49,11 +49,63 @@ const SUPPORTED_TPL: &[&str] = &[
     "range",
 ];
 /// Default definitions directory: `~/.local/share/cardigann/definitions`.
+///
+/// On Android `dirs::data_local_dir()` is `None` (no XDG dirs, cwd is `/`) and
+/// the old fallback (`./cardigann/definitions`) was unwritable, so the default
+/// comes from the app's private storage instead: `/proc/self/cmdline` names the
+/// package (`<pkg>` or `<pkg>:service`), giving
+/// `/data/user/0/<pkg>/files/cardigann/definitions`.
 pub fn default_defs_dir() -> PathBuf {
+    #[cfg(target_os = "android")]
+    if let Some(files) = fs::read_to_string("/proc/self/cmdline")
+        .ok()
+        .as_deref()
+        .and_then(android_files_dir_from_cmdline)
+    {
+        return files.join("cardigann").join("definitions");
+    }
     dirs::data_local_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("cardigann")
         .join("definitions")
+}
+
+/// Map an Android `/proc/self/cmdline` (`<pkg>\0...`, optional `:service`) to
+/// the app's private `files` directory. Pure so it is testable off-device.
+#[cfg(any(target_os = "android", test))]
+fn android_files_dir_from_cmdline(cmdline: &str) -> Option<PathBuf> {
+    let process = cmdline.split('\0').next()?.trim();
+    let pkg = process.split(':').next()?;
+    if pkg.is_empty()
+        || !pkg.contains('.')
+        || pkg.starts_with('.')
+        || !pkg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_')
+    {
+        return None;
+    }
+    Some(PathBuf::from(format!("/data/user/0/{pkg}/files")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn android_cmdline_maps_to_app_files_dir() {
+        assert_eq!(
+            android_files_dir_from_cmdline("org.chethan.torrentx\0"),
+            Some(PathBuf::from("/data/user/0/org.chethan.torrentx/files"))
+        );
+        assert_eq!(
+            android_files_dir_from_cmdline("org.chethan.torrentx:remote\0"),
+            Some(PathBuf::from("/data/user/0/org.chethan.torrentx/files"))
+        );
+        assert_eq!(android_files_dir_from_cmdline("/bin/sh\0"), None);
+        assert_eq!(android_files_dir_from_cmdline("nodots\0"), None);
+        assert_eq!(android_files_dir_from_cmdline("\0"), None);
+    }
 }
 
 fn count_yml(dir: &Path) -> usize {
