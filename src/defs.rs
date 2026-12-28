@@ -88,26 +88,6 @@ fn android_files_dir_from_cmdline(cmdline: &str) -> Option<PathBuf> {
     Some(PathBuf::from(format!("/data/user/0/{pkg}/files")))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn android_cmdline_maps_to_app_files_dir() {
-        assert_eq!(
-            android_files_dir_from_cmdline("org.chethan.torrentx\0"),
-            Some(PathBuf::from("/data/user/0/org.chethan.torrentx/files"))
-        );
-        assert_eq!(
-            android_files_dir_from_cmdline("org.chethan.torrentx:remote\0"),
-            Some(PathBuf::from("/data/user/0/org.chethan.torrentx/files"))
-        );
-        assert_eq!(android_files_dir_from_cmdline("/bin/sh\0"), None);
-        assert_eq!(android_files_dir_from_cmdline("nodots\0"), None);
-        assert_eq!(android_files_dir_from_cmdline("\0"), None);
-    }
-}
-
 fn count_yml(dir: &Path) -> usize {
     fs::read_dir(dir)
         .map(|it| {
@@ -621,4 +601,24 @@ pub(crate) fn runnable_ids(dir: &Path) -> Vec<String> {
         .filter(|d| d.unsupported.is_empty())
         .map(|d| d.id)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn android_cmdline_maps_to_app_files_dir() {
+        assert_eq!(
+            android_files_dir_from_cmdline("org.chethan.torrentx\0"),
+            Some(PathBuf::from("/data/user/0/org.chethan.torrentx/files"))
+        );
+        assert_eq!(
+            android_files_dir_from_cmdline("org.chethan.torrentx:remote\0"),
+            Some(PathBuf::from("/data/user/0/org.chethan.torrentx/files"))
+        );
+        assert_eq!(android_files_dir_from_cmdline("/bin/sh\0"), None);
+        assert_eq!(android_files_dir_from_cmdline("nodots\0"), None);
+        assert_eq!(android_files_dir_from_cmdline("\0"), None);
+    }
 }

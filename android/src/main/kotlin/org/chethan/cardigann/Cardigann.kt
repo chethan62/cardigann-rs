@@ -53,6 +53,23 @@ class Cardigann @JvmOverloads constructor(
         }
     }
 
+    /** Per-definition `settings:` override; `value = null` removes it, `""` masks the default. */
+    fun setConfig(defId: String, key: String, value: String?) {
+        if (CardigannNative.nativeSetConfig(handle, defId, key, value) != 0) {
+            error("cardigann: " + CardigannNative.nativeLastError())
+        }
+    }
+
+    /** Exclude/include a definition in multi-definition searches (single-id search still runs it). */
+    fun setDisabled(defId: String, disabled: Boolean) {
+        if (CardigannNative.nativeSetDisabled(handle, defId, disabled) != 0) {
+            error("cardigann: " + CardigannNative.nativeLastError())
+        }
+    }
+
+    /** JSON catalogue of public definitions with their editable settings. */
+    fun definitions(): String = CardigannNative.nativeDefinitions(handle)
+
     /** Fetch/refresh definitions; returns definitions on disk or -1. */
     fun sync(force: Boolean = false): Int = CardigannNative.nativeSync(handle, force)
 
@@ -119,6 +136,9 @@ internal object CardigannNative {
     external fun nativeClientNew(defsDir: String?, flaresolverrUrl: String?, timeoutSecs: Long): Long
     external fun nativeClientFree(handle: Long)
     external fun nativeAddLink(handle: Long, defId: String, url: String): Int
+    external fun nativeSetConfig(handle: Long, defId: String, key: String, value: String?): Int
+    external fun nativeSetDisabled(handle: Long, defId: String, disabled: Boolean): Int
+    external fun nativeDefinitions(handle: Long): String
     external fun nativeSync(handle: Long, force: Boolean): Int
     external fun nativeSearch(handle: Long, defId: String?, query: String, cat: String?): String
     external fun nativeSearchAll(handle: Long, query: String, cat: String?): String

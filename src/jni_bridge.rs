@@ -228,6 +228,71 @@ pub extern "system" fn Java_org_chethan_cardigann_CardigannNative_nativeAddLink<
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_org_chethan_cardigann_CardigannNative_nativeSetConfig<'caller>(
+    mut unowned_env: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    handle: jlong,
+    def_id: JString<'caller>,
+    key: JString<'caller>,
+    value: JString<'caller>,
+) -> jint {
+    unowned_env
+        .with_env(|_env: &mut Env<'caller>| -> JResult<jint> {
+            let id = req_java_string(&def_id, "defId")?;
+            let k = req_java_string(&key, "key")?;
+            // Java null removes the override; "" masks the definition default.
+            let v = opt_java_string(&value)?;
+            let (ci, ck, cv) = (
+                to_c_opt(Some(&id)),
+                to_c_opt(Some(&k)),
+                to_c_opt(v.as_deref()),
+            );
+            Ok(ffi::cardigann_set_config(
+                as_client(handle),
+                c_ptr(&ci),
+                c_ptr(&ck),
+                c_ptr(&cv),
+            ))
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_chethan_cardigann_CardigannNative_nativeSetDisabled<'caller>(
+    mut unowned_env: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    handle: jlong,
+    def_id: JString<'caller>,
+    disabled: jboolean,
+) -> jint {
+    unowned_env
+        .with_env(|_env: &mut Env<'caller>| -> JResult<jint> {
+            let id = req_java_string(&def_id, "defId")?;
+            let ci = to_c_opt(Some(&id));
+            Ok(ffi::cardigann_set_disabled(
+                as_client(handle),
+                c_ptr(&ci),
+                disabled as jint,
+            ))
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_chethan_cardigann_CardigannNative_nativeDefinitions<'caller>(
+    mut unowned_env: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    handle: jlong,
+) -> JString<'caller> {
+    unowned_env
+        .with_env(|env: &mut Env<'caller>| -> JResult<JString<'caller>> {
+            let json = take_json(ffi::cardigann_definitions(as_client(handle)))?;
+            jstring(env, &json)
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_org_chethan_cardigann_CardigannNative_nativeSync<'caller>(
     mut unowned_env: EnvUnowned<'caller>,
     _this: JObject<'caller>,
