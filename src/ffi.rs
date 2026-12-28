@@ -640,10 +640,26 @@ mod tests {
         let id = CString::new("x").unwrap();
         let url = CString::new("https://y.invalid/").unwrap();
         assert_eq!(cardigann_add_link(c, id.as_ptr(), url.as_ptr()), 0);
+        // edge cases: NULL / empty arguments are rejected; removal is idempotent
+        let empty = CString::new("").unwrap();
+        let blank = CString::new("   ").unwrap();
+        let url2 = CString::new("https://z.invalid/").unwrap();
+        assert_eq!(cardigann_add_link(c, id.as_ptr(), url2.as_ptr()), 0);
+        assert_eq!(
+            cardigann_remove_link(c, std::ptr::null(), std::ptr::null()),
+            -1
+        );
         assert_eq!(cardigann_remove_link(c, std::ptr::null(), url.as_ptr()), -1);
+        assert_eq!(cardigann_remove_link(c, id.as_ptr(), std::ptr::null()), -1);
+        assert_eq!(cardigann_remove_link(c, empty.as_ptr(), url.as_ptr()), -1);
+        assert_eq!(cardigann_remove_link(c, id.as_ptr(), empty.as_ptr()), -1);
+        assert_eq!(cardigann_remove_link(c, blank.as_ptr(), url.as_ptr()), -1);
+        assert_eq!(cardigann_remove_link(c, id.as_ptr(), blank.as_ptr()), -1);
+        // remove the first of two links, then the second, then repeat (idempotent)
         assert_eq!(cardigann_remove_link(c, id.as_ptr(), url.as_ptr()), 0);
-        // removing again is idempotent
         assert_eq!(cardigann_remove_link(c, id.as_ptr(), url.as_ptr()), 0);
+        assert_eq!(cardigann_remove_link(c, id.as_ptr(), url2.as_ptr()), 0);
+        assert_eq!(cardigann_remove_link(c, id.as_ptr(), url2.as_ptr()), 0);
 
         // error path: NULL query → NULL + thread-local error
         let none = cardigann_search(c, id.as_ptr(), std::ptr::null(), std::ptr::null());
