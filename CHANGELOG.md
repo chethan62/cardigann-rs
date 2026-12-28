@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Docs
+
+- README: always pass an explicit definitions directory on Android — the
+  default `dirs::data_local_dir()` is `None` there and falls back to `./cardigann/definitions`.
+
 ## [0.3.0] - 2026-12-27
 
 ### Fixed
